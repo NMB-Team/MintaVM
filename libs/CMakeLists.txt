@@ -1,4 +1,4 @@
-set(INCLUDES_BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+set(INCLUDES_BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../third_party)
 
 if (BUILD_SHARED_LIBS)
     set(HDLL_SUFFIX .hdll)
@@ -57,11 +57,6 @@ if(WITH_FMT)
     add_subdirectory(fmt)
 endif()
 
-option(WITH_OPENAL "Build openal.hdll." ON)
-if(WITH_OPENAL)
-    add_subdirectory(openal)
-endif()
-
 option(WITH_SQLITE "Build sqlite.hdll." ON)
 if(WITH_SQLITE)
     add_subdirectory(sqlite)
@@ -85,4 +80,9 @@ endif()
 option(WITH_NIPA "Build nipa.hdll." ON)
 if(WITH_NIPA)
     add_subdirectory(nipa)
+endif()
+
+option(WITH_MYSQL "Build mysql.hdll." ON)
+if(WITH_MYSQL)
+    add_subdirectory(mysql)
 endif()

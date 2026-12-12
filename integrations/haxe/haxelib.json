@@ -1,0 +1,10 @@
+{
+	"name" : "minta",
+	"url" : "https://github.com/NMB-Team/Minta",
+	"license" : "BSD",
+	"contributors" : ["dtwotwo"],
+	"description" : "MintaVM support library.",
+	"version" : "2.0.0",
+	"main" : "Run",
+	"releasenote" : ""
+}

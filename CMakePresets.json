@@ -1,0 +1,151 @@
+{
+	"version": 3,
+	"cmakeMinimumRequired": {
+		"major": 3,
+		"minor": 21,
+		"patch": 0
+	},
+	"configurePresets": [
+		{
+			"name": "base",
+			"hidden": true,
+			"binaryDir": "${sourceDir}/build/${presetName}",
+			"cacheVariables": {
+				"FLAT_INSTALL_TREE": true,
+				"BUILD_TESTING": false
+			}
+		},
+		{
+			"name": "windows-x64",
+			"hidden": true,
+			"inherits": "base",
+			"generator": "Visual Studio 18 2026",
+			"architecture": "x64"
+		},
+		{
+			"name": "windows-x64-release",
+			"inherits": "windows-x64",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Release"
+			}
+		},
+		{
+			"name": "windows-x64-debug",
+			"inherits": "windows-x64",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Debug"
+			}
+		},
+		{
+			"name": "windows-arm64",
+			"hidden": true,
+			"inherits": "base",
+			"generator": "Visual Studio 18 2026",
+			"architecture": "ARM64"
+		},
+		{
+			"name": "windows-arm64-release",
+			"inherits": "windows-arm64",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Release"
+			}
+		},
+		{
+			"name": "windows-arm64-debug",
+			"inherits": "windows-arm64",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Debug"
+			}
+		},
+		{
+			"name": "windows-mingw",
+			"hidden": true,
+			"inherits": "base",
+			"generator": "MinGW Makefiles",
+			"cacheVariables": {
+				"CMAKE_C_COMPILER": "gcc",
+				"CMAKE_CXX_COMPILER": "g++"
+			}
+		},
+		{
+			"name": "windows-mingw-release",
+			"inherits": "windows-mingw",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Release"
+			}
+		},
+		{
+			"name": "windows-mingw-debug",
+			"inherits": "windows-mingw",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Debug"
+			}
+		},
+		{
+			"name": "linux",
+			"hidden": true,
+			"inherits": "base",
+			"generator": "Unix Makefiles"
+		},
+		{
+			"name": "linux-release",
+			"inherits": "linux",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Release"
+			}
+		},
+		{
+			"name": "linux-debug",
+			"inherits": "linux",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Debug"
+			}
+		},
+		{
+			"name": "macos-x64",
+			"hidden": true,
+			"inherits": "base",
+			"generator": "Unix Makefiles",
+			"cacheVariables": {
+				"CMAKE_OSX_ARCHITECTURES": "x86_64"
+			}
+		},
+		{
+			"name": "macos-x64-release",
+			"inherits": "macos-x64",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Release"
+			}
+		},
+		{
+			"name": "macos-x64-debug",
+			"inherits": "macos-x64",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Debug"
+			}
+		},
+		{
+			"name": "macos-arm64",
+			"hidden": true,
+			"inherits": "base",
+			"generator": "Unix Makefiles",
+			"cacheVariables": {
+				"CMAKE_OSX_ARCHITECTURES": "arm64"
+			}
+		},
+		{
+			"name": "macos-arm64-release",
+			"inherits": "macos-arm64",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Release"
+			}
+		},
+		{
+			"name": "macos-arm64-debug",
+			"inherits": "macos-arm64",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Debug"
+			}
+		}
+	]
+}

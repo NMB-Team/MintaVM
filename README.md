@@ -10,6 +10,48 @@
 > [!NOTE]
 > Darwin/macOS builds and tests are temporarily disabled in the GitHub Actions workflow. macOS release artifacts are temporarily unavailable.
 
+## Repository structure
+
+See [Project structure](docs/project-structure.md) for source ownership, build modules, and compatibility paths.
+
+## Quick build
+
+Run `build.bat` on Windows or `bash build.sh` on Linux and macOS (Python 3 required).
+The launcher configures CMake, builds, collects an installation, and opens the
+binaries folder. Release is the default; repeated runs compile only changed sources.
+
+```sh
+python tools/build.py --config Debug --no-open
+python tools/build.py --modules core --no-open
+python tools/build.py --modules fmt,uv,mysql --jobs 8 --no-open
+python tools/build.py --modules core --test --no-open
+python tools/build.py --test "jit_|updater_" --no-open
+```
+
+`--modules` selects optional `fmt`, `ssl`, `ui`, `uv`, `mysql`, `sqlite`, and `nipa`
+libraries. Every selection includes the VM/runtime; `core` disables the optional
+libraries. Omitting `--modules` keeps CMake defaults and cached library settings.
+Selections have separate build and output folders.
+
+`--test` enables and runs all available CTest tests. An optional expression
+matches test names, such as `--test jit` or `--test updater`. Tests require Haxe;
+libuv sample tests are included only when `uv` is enabled.
+
+Use `--preset` to choose a CMake target, such as `windows-mingw-release`,
+`linux-debug`, or `macos-arm64-release`. Run `cmake --list-presets` for the full
+list. `--config` also supports `RelWithDebInfo` and `MinSizeRel`.
+`--jobs N` controls parallelism (up to eight jobs by default). Extra CMake
+options go after `--`, for example `-- -DWITH_SYSTEM_PCRE2=ON`.
+
+Builds live in `build/launcher/<profile>` and collected binaries in
+`build/bin/<profile>`, with public headers under `include/`. Installation removes
+obsolete files from that profile's previous install manifest. Use `--no-open`
+for terminal and CI runs; headless Linux prints the output path without opening
+an explorer. The existing compiler and dependency requirements below still apply.
+
+GitHub Actions uses the same launcher and reads its `build-dir` and `install-dir`
+step outputs to verify the installation and create release archives.
+
 ## Building on Linux/OSX
 
 MintaVM and generated HLC applications require C23 mode. CMake builds require CMake 3.21 or newer. Make builds detect `-std=c23` or the older `-std=c2x` spelling and fail if neither supports `nullptr`.
@@ -18,7 +60,6 @@ MintaVM is distributed with some graphics libraries allowing to develop various 
 Here's the dependencies that you install in order to compile all the libraries:
 
 * fmt: libpng-dev libturbojpeg-dev libvorbis-dev
-* openal: libopenal-dev
 * ssl: libmbedtls-dev
 * uv: libuv1-dev
 * sqlite: libsqlite3-dev
@@ -26,20 +67,20 @@ Here's the dependencies that you install in order to compile all the libraries:
 
 To install all dependencies on the latest **Ubuntu**, for example:
 
-`sudo apt-get install cmake libpng-dev libturbojpeg-dev libvorbis-dev libopenal-dev libmbedtls-dev libuv1-dev libsqlite3-dev libcurl4-openssl-dev`
+`sudo apt-get install cmake libpng-dev libturbojpeg-dev libvorbis-dev libmbedtls-dev libuv1-dev libsqlite3-dev libcurl4-openssl-dev`
 
 For 16.04, see [this note](https://hashlink.haxe.org).
 
 To install all dependencies on the latest **Fedora**, for example:
 
-`sudo dnf install cmake libpng-devel turbojpeg-devel libvorbis-devel openal-soft-devel mbedtls-devel libuv-devel sqlite-devel libcurl-devel`
+`sudo dnf install cmake libpng-devel turbojpeg-devel libvorbis-devel mbedtls-devel libuv-devel sqlite-devel libcurl-devel`
 
 **And on OSX:**
 
 `brew bundle` to install the dependencies listed in [Brewfile](Brewfile).
 
 Once the system dependencies are installed, run `make`. The first build uses
-CMake to download the pinned zlib-ng and minizip-ng sources into `include/`.
+CMake to download the pinned zlib-ng and minizip-ng sources into `third_party/`.
 
 To be able to use minta binary with the debugger you can then call:
 
@@ -56,8 +97,8 @@ for native compilation and running bytecode, so register this checkout under
 both names:
 
 ```sh
-haxelib dev minta /path/to/minta/other/haxelib
-haxelib dev hashlink /path/to/minta/other/haxelib
+haxelib dev minta /path/to/minta/integrations/haxe
+haxelib dev hashlink /path/to/minta/integrations/haxe
 ```
 
 Set `MINTA` to the runtime installation directory. The compiler target, bytecode
@@ -73,10 +114,14 @@ also runs MintaVM; `minta` is the primary command.
 
 ## Building on Windows
 
-Open `minta.sln` using Visual Studio C++, or use CMake to build MintaVM. Bael is installed separately.
+Use CMake to build MintaVM with MSVC. Bael is installed separately.
 
-Before building `minta.sln` from a fresh checkout, download the pinned zlib-ng
-and minizip-ng sources with `cmake -S other/cmake/archive-sources -B build-archive-sources`.
+```sh
+cmake -S . -B build -A x64
+cmake --build build --config Release --parallel
+```
+
+CMake downloads the pinned zlib-ng and minizip-ng sources automatically.
 
 MSVC builds use `/std:clatest` and require a toolset with C23 `typeof` support; the existing MintaVM headers provide MSVC's `nullptr` compatibility definition.
 
@@ -86,11 +131,7 @@ When compiling generated HLC code manually, pass `-std=c23` (`-std=c2x` on older
 cc -std=c23 -I. -I/usr/local/include hello.c -L/usr/local/lib -lminta -lm -o hello
 ```
 
-To build all of MintaVM libraries it is required to download several additional distributions, read each library README file (in minta/libs/xxx/README.md) for additional information.
-
-In short you'll probably need:
-
-- [openal-soft](https://github.com/kcat/openal-soft/releases/download/1.23.1/openal-soft-1.23.1-bin.zip), extract to `<minta>/include/openal`
+See the native library directories under `libs/` for library-specific build information.
 
 ## Bael
 

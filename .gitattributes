@@ -1,9 +1,4 @@
-include/*/** linguist-vendored
+third_party/** linguist-vendored
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
-*.sln text eol=crlf
-*.vcxproj text eol=crlf
-*.vcxproj.filters text eol=crlf
-*.props text eol=crlf
-*.targets text eol=crlf
