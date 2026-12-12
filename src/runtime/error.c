@@ -69,6 +69,13 @@ static void capture_break_context( hl_thread_info *t ) {
 		hl_setup.capture_break_context(&t->break_rip,t->break_regs);
 }
 
+static bool trap_catches( vdynamic *tcheck, vdynamic *v, vdynamic *vvalue ) {
+	hl_type *ot = ((hl_type**)tcheck)[1]; // the first object field holds the caught type
+	if( !ot || ot->kind == HDYN || hl_safe_cast(v->t,ot) ) return true;
+
+	return vvalue != nullptr && hl_safe_cast(vvalue->t,ot);
+}
+
 static bool break_on_trap( hl_thread_info *t, hl_trap_ctx *trap, vdynamic *v ) {
 	bool unwrapped = false;
 	vdynamic *vvalue = nullptr;
@@ -85,9 +92,13 @@ static bool break_on_trap( hl_thread_info *t, hl_trap_ctx *trap, vdynamic *v ) {
 					vvalue = *(vdynamic**)((char*)(v) + f->field_index);
 			}
 		}
-		hl_type *ot = ((hl_type**)trap->tcheck)[1]; // it's an obj with first field is a hl_type
-		if( !ot || ot->kind == HDYN || hl_safe_cast(v->t,ot) ) return false;
-		if( vvalue != nullptr && hl_safe_cast(vvalue->t,ot) ) return false;
+		if( trap_catches(trap->tcheck,v,vvalue) ) return false;
+
+		for(void **c=trap->tchecks;c && *c;c++) {
+			vdynamic *g = *(vdynamic**)*c;
+			if( !g || trap_catches(g,v,vvalue) ) return false;
+		}
+
 		trap = trap->prev;
 	}
 	return false;
