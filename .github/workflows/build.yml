@@ -27,7 +27,8 @@ jobs:
             platform: linux-amd64
             archive_ext: tar.gz
             runtime: bin/minta
-            cmake_args: -DFLAT_INSTALL_TREE=OFF
+            cmake_args: -DFLAT_INSTALL_TREE=OFF -DDOWNLOAD_DEPENDENCIES=ON
+            download_deps: true
           - target: linux
             architecture: arm64
             runner: &linux-arm-runner ubuntu-26.04-arm
@@ -50,9 +51,13 @@ jobs:
         if: matrix.target == 'linux'
         run: |
           sudo apt-get update -y
-          sudo apt-get install --no-install-recommends -y \
-            libmbedtls-dev libturbojpeg-dev libuv1-dev libvorbis-dev \
-            libsqlite3-dev libcurl4-openssl-dev
+          if [[ "${{ matrix.download_deps }}" == "true" ]]; then
+            sudo apt-get install --no-install-recommends -y nasm libcurl4-openssl-dev
+          else
+            sudo apt-get install --no-install-recommends -y \
+              libmbedtls-dev libturbojpeg-dev libuv1-dev libvorbis-dev \
+              libsqlite3-dev libcurl4-openssl-dev
+          fi
 
       - name: Install Haxe
         uses: krdlab/setup-haxe@master
@@ -170,7 +175,7 @@ jobs:
           }}
 
     - name: Install apt packages
-      if: matrix.os == 'linux'
+      if: matrix.os == 'linux' && matrix.architecture != 'x86_64'
       run: |
         if [ ${{matrix.architecture}} == x86_32 ]; then
           sudo dpkg --add-architecture i386
@@ -219,7 +224,8 @@ jobs:
       shell: pwsh
       run: |
         $archive = Get-Item minta-*.zip
-        Expand-Archive -LiteralPath $archive.FullName -DestinationPath minta-install
+        7z x $archive.FullName -ominta-install -y
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to extract MintaVM archive' }
         $runtime = Get-ChildItem minta-install -Recurse -File -Filter minta.exe
         if (@($runtime).Count -ne 1) { throw 'Expected one minta.exe in the archive' }
         $runtime.DirectoryName >> $env:GITHUB_PATH

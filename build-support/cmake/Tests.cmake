@@ -89,6 +89,19 @@ if(BUILD_TESTING)
         set_tests_properties(jit_lazy PROPERTIES TIMEOUT 180)
     endif()
 
+    if(WITH_VM AND HAXE_COMPILER AND "src/jit/x86_64/jit_x86_64.c" IN_LIST HL_JIT_BACKEND)
+        set(FLOAT_NEGATION_HL ${CMAKE_CURRENT_BINARY_DIR}/float_negation.hl)
+        add_custom_command(OUTPUT ${FLOAT_NEGATION_HL}
+            COMMAND ${HAXE_COMPILER} -cp ${CMAKE_SOURCE_DIR}/tests
+                -main FloatNegation -D hl-ver=1.15.0 -hl ${FLOAT_NEGATION_HL}
+            DEPENDS tests/FloatNegation.hx
+            VERBATIM)
+        add_custom_target(float_negation_bytecode ALL DEPENDS ${FLOAT_NEGATION_HL})
+        add_test(NAME jit_float_negation COMMAND minta ${FLOAT_NEGATION_HL})
+        add_test(NAME jit_float_negation_no_avx COMMAND minta ${FLOAT_NEGATION_HL})
+        set_tests_properties(jit_float_negation_no_avx PROPERTIES ENVIRONMENT "HL_JIT_NO_AVX=1")
+    endif()
+
     if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND WITH_VM AND HAXE_COMPILER)
         set(JIT_THROW_HL ${CMAKE_CURRENT_BINARY_DIR}/jit_throw.hl)
         add_custom_command(OUTPUT ${JIT_THROW_HL}

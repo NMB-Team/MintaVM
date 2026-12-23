@@ -129,6 +129,11 @@ if(APPLE)
     target_include_directories(libminta PRIVATE third_party)
 endif()
 
+if(UNIX AND NOT APPLE)
+    # Keep frame pointers for JIT stack walking in the VM and native modules.
+    target_compile_options(libminta PUBLIC -fno-omit-frame-pointer)
+endif()
+
 if(WIN32)
     target_link_libraries(libminta ws2_32 user32 winmm)
 else()
