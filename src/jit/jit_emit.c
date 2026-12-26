@@ -1154,7 +1154,7 @@ static void emit_stack_zero( emit_ctx *ctx, ereg st, int start, int size ) {
 		args[2] = LOAD_CONST(size,&hlt_i64);
 		emit_native_call(ctx,memset,args,3,&hlt_bytes);
 	} else if( start < size ) {
-		ereg zero = LOAD_CONST_PTR(nullptr);
+		ereg zero = LOAD_NULL_PTR();
 		for(int i=start;i<size;i+=HL_WSIZE)
 			STORE_MEM(st,i,zero);
 	}
@@ -1235,7 +1235,7 @@ static void emit_stack_alloc( emit_ctx *ctx, hl_opcode *o ) {
 			vreg *r = R(o->extra[0]);
 			ALLOC(sizeof(vdynamic));
 			STORE_MEM(st, 0, LOAD_CONST_PTR(r->t));
-			STORE_MEM(st, HDYN_VALUE, LOAD_CONST_PTR(nullptr));
+			STORE_MEM(st, HDYN_VALUE, LOAD_NULL_PTR());
 			STORE_MEM(st, HDYN_VALUE, LOAD(r));
 		}
 		break;
