@@ -48,6 +48,7 @@ static unsigned int hl_map_pointer_hash( const void *key ) {
 }
 
 #define _MVAL_TYPE vdynamic*
+#define _MBARRIER(addr) hl_gc_write_barrier(addr)
 
 // ----- INT MAP ---------------------------------
 
@@ -112,8 +113,8 @@ typedef struct {
 #define _MNAME(n)	hl_hb##n
 #define _MMATCH(c)	m->entries[c].hash == hash && ucmp(m->values[c].key,key) == 0
 #define _MKEY(m,c)	m->values[c].key
-#define	_MSET(c)	m->entries[c].hash = hash; m->values[c].key = key
-#define _MERASE(c)  m->values[c].key = nullptr
+#define	_MSET(c)	m->entries[c].hash = hash; hl_gc_write_barrier(&m->values[c].key); m->values[c].key = key
+#define _MERASE(c)  hl_gc_write_barrier(&m->values[c].key); m->values[c].key = nullptr
 
 #include "maps.h"
 
@@ -169,8 +170,8 @@ static void hl_ho_register() {
 #define _MNAME(n)	hl_ho##n
 #define _MMATCH(c)	m->values[c].key == key
 #define _MKEY(m,c)	m->values[c].key
-#define	_MSET(c)	m->values[c].key = key
-#define _MERASE(c)  m->values[c].key = nullptr
+#define	_MSET(c)	hl_gc_write_barrier(&m->values[c].key); m->values[c].key = key
+#define _MERASE(c)  hl_gc_write_barrier(&m->values[c].key); m->values[c].key = nullptr
 
 #include "maps.h"
 
@@ -183,7 +184,9 @@ static void hl_ho_rehash( void *map ) {
 // ----- LOOKUP MAP ---------------------------------
 
 #undef _MVAL_TYPE
+#undef _MBARRIER
 #define _MVAL_TYPE int
+#define _MBARRIER(addr)
 
 typedef struct {
 	void *key;

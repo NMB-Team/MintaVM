@@ -75,6 +75,11 @@ if(BUILD_TESTING)
     if(Python3_Interpreter_FOUND)
         add_test(NAME bael_lifecycle COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/bael_test.py $<TARGET_FILE:bael_test_runner> $<BOOL:${MINGW}>)
         add_test(NAME updater_package COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/update_package_test.py)
+        if(WITH_VM)
+            add_test(NAME jit_stack_alloc_bytecode COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/stack_alloc_bytecode_test.py $<TARGET_FILE:minta>)
+            set_tests_properties(jit_stack_alloc_bytecode PROPERTIES TIMEOUT 90)
+        endif()
     endif()
 
     find_program(
@@ -100,6 +105,22 @@ if(BUILD_TESTING)
         add_test(NAME jit_float_negation COMMAND minta ${FLOAT_NEGATION_HL})
         add_test(NAME jit_float_negation_no_avx COMMAND minta ${FLOAT_NEGATION_HL})
         set_tests_properties(jit_float_negation_no_avx PROPERTIES ENVIRONMENT "HL_JIT_NO_AVX=1")
+    endif()
+
+    if(WITH_VM AND HAXE_COMPILER)
+        set(GC_STRESS_HL ${CMAKE_CURRENT_BINARY_DIR}/gc_stress.hl)
+        add_custom_command(OUTPUT ${GC_STRESS_HL}
+            COMMAND ${HAXE_COMPILER} -cp ${CMAKE_SOURCE_DIR}/tests
+                -main GcStress -D hl-ver=1.16.0 -hl ${GC_STRESS_HL}
+            DEPENDS tests/GcStress.hx
+            VERBATIM)
+        add_custom_target(gc_stress_bytecode ALL DEPENDS ${GC_STRESS_HL})
+        add_test(NAME gc_concurrent_barriers COMMAND minta ${GC_STRESS_HL} 4 3 300)
+        set_tests_properties(gc_concurrent_barriers PROPERTIES
+            ENVIRONMENT "HL_GC_CONCURRENT=1;HL_GC_THREADS=4;HL_GC_VERIFY=1"
+            FAIL_REGULAR_EXPRESSION "GC-VERIFY;ERROR;FAILED"
+            PASS_REGULAR_EXPRESSION "OK [0-9]+ operations"
+            TIMEOUT 90)
     endif()
 
     if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND WITH_VM AND HAXE_COMPILER)

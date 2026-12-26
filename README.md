@@ -64,6 +64,20 @@ If your app uses [Nipa](https://github.com/NMB-Team/Nipa) or needs Bael for grap
 
 Use `minta update --check` to see what would change, then `minta update` to apply it. The updater works on the installation that contains the running executable, not your current project directory. It can repair missing or changed files from the runtime package and leaves files it doesn't manage alone.
 
+## Concurrent garbage collection
+
+Concurrent marking is available with the new write-barrier API.
+It is opt-in while existing native extensions are migrated:
+set `HL_GC_CONCURRENT=1` (or a positive number of marking workers) before
+running `minta`. An unset value or `HL_GC_CONCURRENT=0` keeps stop-the-world
+collection. HLC also requires generated code that defines
+`HLC_WRITE_BARRIERS`.
+
+Rebuild native extensions with the new runtime headers and put a write
+barrier before overwriting GC pointers in heap memory.
+Use `HL_GC_VERIFY=1` in a diagnostic run to check concurrent marking
+coverage.
+
 ## Try lazy compilation on Windows x64
 
 The VM normally compiles functions when the program starts. With `minta --lazy-jit hello.hl`, functions are compiled when first called. That can reduce startup work when much of the program is unused at launch, but it moves some cost to the first call. Compare both modes on your own workload. Debugging and hot reload still use eager compilation.

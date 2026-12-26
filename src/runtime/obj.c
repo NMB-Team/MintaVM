@@ -561,6 +561,7 @@ vdynamic *hl_virtual_make_value( vvirtual *v ) {
 		*vaddr = hl_dynobj_field(o,f);
 	}
 	// erase virtual data
+	hl_gc_write_barrier_range(hl_vfields(v) + nfields, v->t->virt->dataSize / HL_WSIZE);
 	memset(hl_vfields(v) + nfields, 0, v->t->virt->dataSize);
 	o->virtuals = v;
 	v->value = (vdynamic*)o;
@@ -665,6 +666,7 @@ vvirtual *hl_to_virtual( hl_type *vt, vdynamic *obj ) {
 			}
 			// add it to the list
 			v->next = o->virtuals;
+			hl_gc_write_barrier(&o->virtuals);
 			o->virtuals = v;
 			// recast
 			if( need_recast ) {
@@ -715,6 +717,7 @@ static void hl_dynobj_delete_field( vdynobj *o, hl_field_lookup *f ) {
 	bool is_ptr = hl_is_ptr(f->t);
 	// erase data
 	if( is_ptr ) {
+		hl_gc_write_barrier_range(o->values + index, o->nvalues - index);
 		memmove(o->values + index, o->values + index + 1, (o->nvalues - (index + 1)) * sizeof(void*));
 		o->nvalues--;
 		o->values[o->nvalues] = nullptr;
@@ -785,9 +788,11 @@ static hl_field_lookup *hl_dynobj_add_field( vdynobj *o, int hfield, hl_type *t 
 			void **nvalues = hl_gc_alloc_gen(&hlt_abstract, count * sizeof(void*), MEM_KIND_RAW | MEM_ZERO);
 			memcpy(nvalues, o->values, o->nvalues * sizeof(void*));
 			address_offset = (int_val)nvalues - (int_val)o->values;
+			hl_gc_write_barrier(&o->values);
 			o->values = nvalues;
 		}
 
+		hl_gc_write_barrier(&o->values[index]);
 		o->values[index] = nullptr;
 		o->nvalues++;
 	} else {
@@ -834,6 +839,7 @@ static hl_field_lookup *hl_dynobj_add_field( vdynobj *o, int hfield, hl_type *t 
 				o->raw_size = raw_size;
 			}
 			address_offset = (int_val)newData - (int_val)o->raw_data;
+			hl_gc_write_barrier(&o->raw_data);
 			o->raw_data = newData;
 			o->raw_size += pad;
 			index = o->raw_size;
@@ -850,6 +856,7 @@ static hl_field_lookup *hl_dynobj_add_field( vdynobj *o, int hfield, hl_type *t 
 		hl_field_lookup *new_lookup = (hl_field_lookup*)hl_gc_alloc_noptr(sizeof(hl_field_lookup) * count);
 		memcpy(new_lookup, o->lookup, field_pos * sizeof(hl_field_lookup));
 		memcpy(new_lookup + field_pos + 1, o->lookup + field_pos, (o->nfields - field_pos) * sizeof(hl_field_lookup));
+		hl_gc_write_barrier(&o->lookup);
 		o->lookup = new_lookup;
 	} else
 		memmove(o->lookup + field_pos + 1, o->lookup + field_pos, (o->nfields - field_pos) * sizeof(hl_field_lookup));
@@ -1195,8 +1202,10 @@ HL_PRIM void hl_dyn_setp( vdynamic *d, int hfield, hl_type *t, void *value ) {
 	hl_type *ft = nullptr;
 	hl_track_call(HL_TRACK_DYNFIELD, on_dynfield(d,hfield));
 	void *addr = hl_obj_lookup_set(d,hfield,t,&ft);
-	if( hl_same_type(t,ft) || (hl_is_ptr(ft) && value == nullptr) )
+	if( hl_same_type(t,ft) || (hl_is_ptr(ft) && value == nullptr) ) {
+		hl_gc_write_barrier(addr);
 		*(void**)addr = value;
+	}
 	else if( hl_is_dynamic(t) )
 		hl_write_dyn(addr,ft,(vdynamic*)value,false);
 	else {

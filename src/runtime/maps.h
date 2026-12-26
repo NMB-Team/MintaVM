@@ -66,6 +66,7 @@ _MSTATIC void _MNAME(set_impl)( t_map *m, t_key key, _MVAL_TYPE value ) {
 			c = hash & ((unsigned)m->nbuckets - 1);
 			while( m->psl[c] >= dc ) {
 				if( _MMATCH(c) ) {
+					_MBARRIER(&m->values[c].value);
 					m->values[c].value = value;
 					return;
 				}
@@ -82,6 +83,7 @@ _MSTATIC void _MNAME(set_impl)( t_map *m, t_key key, _MVAL_TYPE value ) {
 			t_key key_tmp = _MKEY(m, c);
 			_MVAL_TYPE value_tmp = m->values[c].value;
 			int dc_tmp = m->psl[c];
+			_MBARRIER(&m->values[c].value);
 			_MSET(c);
 			m->values[c].value = value;
 			m->psl[c] = dc;
@@ -93,6 +95,7 @@ _MSTATIC void _MNAME(set_impl)( t_map *m, t_key key, _MVAL_TYPE value ) {
 		dc++;
 		c = (c + 1) & (m->nbuckets - 1);
 	}
+	_MBARRIER(&m->values[c].value);
 	_MSET(c);
 	m->values[c].value = value;
 	m->psl[c] = dc;
@@ -119,8 +122,10 @@ static void _MNAME(resize)( t_map *map, int nbuckets ) {
 			_MNAME(set_impl)(m, _MKEY((&old), c), old.values[c].value);
 		}
 	}
-
-	if( map->values == old.values ) *map = cur;
+	if( map->values == old.values ) {
+		hl_gc_write_barrier_range(map,sizeof(t_map) / sizeof(void*));
+		*map = cur;
+	}
 }
 
 #ifndef _MNO_EXPORTS
@@ -150,6 +155,7 @@ HL_PRIM bool _MNAME(remove)( t_map *m, t_key key ) {
 		if (_MMATCH(c)) {
 			m->nentries--;
 			_MERASE(c);
+			_MBARRIER(&m->values[c].value);
 			m->values[c].value = nullptr;
 			m->psl[c] = -1;
 			// Move all following elements
@@ -159,6 +165,8 @@ HL_PRIM bool _MNAME(remove)( t_map *m, t_key key ) {
 				hash = _MNAME(hash)(key);
 				_MSET(c);
 				_MERASE(next);
+				_MBARRIER(&m->values[c].value);
+				_MBARRIER(&m->values[next].value);
 				m->values[c].value = m->values[next].value;
 				m->values[next].value = nullptr;
 				m->psl[c] = m->psl[next] - 1;
@@ -199,6 +207,7 @@ HL_PRIM varray* _MNAME(values)( t_map *m ) {
 }
 
 HL_PRIM void _MNAME(clear)( t_map *m ) {
+	hl_gc_write_barrier_range(m,sizeof(t_map) / sizeof(void*));
 	memset(m,0,sizeof(t_map));
 #	ifdef _MTYPE
 	m->t = _MTYPE;

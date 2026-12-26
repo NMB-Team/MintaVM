@@ -24,16 +24,20 @@ int main(void) {
 	hl_type *regs[] = { &hlt_i32, &object, &hlt_dyn, &hlt_i32, &hlt_i32, &object };
 	hl_type_fun signature = { .args = regs, .nargs = 1, .ret = &hlt_i32 };
 	hl_type type = { .kind = HFUN, .fun = &signature };
+	int box_args[] = {0};
 	hl_opcode bodies[][10] = {
 		{ { ONew, 1 }, { OSetField, 1, 0, 0 }, { OIncr, 0 }, { OField, 3, 1, 0 }, { ORet, 3 } },
 		{ { ONew, 1 }, { OField, 3, 1, 0 }, { ORet, 3 } },
 		{ { OToDyn, 2, 0 }, { OIncr, 0 }, { OSafeCast, 3, 2 }, { OSafeCast, 4, 2 }, { OAdd, 3, 3, 4 }, { ORet, 3 } },
 		{ { ONew, 1 }, { OMov, 5, 1 }, { OSetField, 1, 0, 0 }, { OField, 3, 1, 0 }, { ORet, 3 } },
 		{ { OToDyn, 2, 0 }, { OMov, 2, 2 }, { OSafeCast, 3, 2 }, { ORet, 3 } },
-		{ { ONew, 1 }, { ONullCheck, 1 }, { OSetField, 1, 0, 0 }, { OField, 3, 1, 0 }, { OSetField, 1, 0, 3 }, { ORet, 3 } }
+		{ { ONew, 1 }, { ONullCheck, 1 }, { OSetField, 1, 0, 0 }, { OField, 3, 1, 0 }, { OSetField, 1, 0, 3 }, { ORet, 3 } },
+		{ { OStackAlloc, 1, 0, 0 }, { OSetField, 1, 0, 0 }, { OIncr, 0 }, { OField, 3, 1, 0 }, { ORet, 3 } },
+		{ { OStackAlloc, 2, 0, 1, box_args }, { OIncr, 0 }, { OSafeCast, 3, 2 }, { ORet, 3 } },
+		{ { OStackAlloc, 1, 0, 0 }, { OField, 3, 1, 0 }, { ORet, 3 } }
 	};
-	int sizes[] = { 5, 3, 6, 5, 4, 6 };
-	const int count = 12;
+	int sizes[] = { 5, 3, 6, 5, 4, 6, 5, 4, 3 };
+	const int count = 18;
 	code.nfunctions = count;
 	code.functions = hl_zalloc(&code.alloc, count * sizeof(hl_function));
 	module.functions_indexes = hl_malloc(&code.alloc, count * sizeof(int));
@@ -70,7 +74,7 @@ int main(void) {
 		int (*optimized)(int) = module.functions_ptrs[i];
 		int (*baseline)(int) = module.functions_ptrs[i + 1];
 		for(int v=-100;v<100;v++) {
-			int expected = i == 2 ? 0 : i == 4 ? v * 2 : v;
+			int expected = i == 2 || i == 16 ? 0 : i == 4 ? v * 2 : v;
 			assert(optimized(v) == expected);
 			assert(baseline(v) == expected);
 		}
@@ -87,12 +91,19 @@ int main(void) {
 		for(int n=0;n<200000;n++) result = run(n & 1023);
 		double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
 		hl_gc_stats(&bytes, &after, &memory);
-		bool eliminated = i % 2 == 0 && (i < 6 || i == 10);
+		bool eliminated = i >= 12 || (i % 2 == 0 && (i < 6 || i == 10));
 		assert(eliminated ? after == before : after > before);
 		printf("case %d: %.3fs, %.0f slow-path allocations, result %d\n", i, seconds, after - before, result);
 	}
 
 	hl_free_executable_memory(module.jit_code, module.codesize);
+	// A later concurrent cycle must not write to the freed JIT marking limits.
+	hl_gc_set_concurrent(true);
+	for(int i=0;i<100000;i++) {
+		void *volatile value = hl_gc_alloc_raw(160);
+		((volatile unsigned char*)value)[0] = (unsigned char)i;
+	}
+	hl_gc_major();
 	hl_free(&module.ctx.alloc);
 	hl_free(&code.alloc);
 	hl_unregister_thread();

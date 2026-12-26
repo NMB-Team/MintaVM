@@ -501,6 +501,9 @@ int main(int argc, pchar *argv[]) {
 		hl_hot_reload_file_init(ctx.file, ctx.code);
 		hl_setup.reload_check = check_reload;
 	}
+	// Native modules built against older headers may not have write barriers.
+	// Enable concurrent marking explicitly after rebuilding/auditing them.
+	if( getenv("HL_GC_CONCURRENT") ) hl_gc_set_concurrent(true);
 	hl_setup.load_plugin = load_plugin;
 	hl_setup.resolve_type = resolve_type;
 	hl_code_free(ctx.code);
