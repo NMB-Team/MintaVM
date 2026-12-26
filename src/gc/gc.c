@@ -955,7 +955,7 @@ static int gc_mark_spin = 2000;
 #define GC_STACK_BEGIN(st) register void **__current_stack = (st)->cur; gc_mstack *__current_mstack = st;
 #define GC_STACK_END() __current_mstack->cur = __current_stack;
 #define GC_STACK_RESUME() __current_stack = __current_mstack->cur;
-#define GC_STACK_COUNT(st) ((st)->size - ((st)->end - (st)->cur) - 1)
+#define GC_STACK_COUNT(st) ((st)->size ? (st)->size - ((st)->end - (st)->cur) - 1 : 0)
 
 #define GC_PUSH_GEN(ptr,page) \
 	if( MEM_HAS_PTR((page)->page_kind) ) { \
@@ -972,13 +972,14 @@ static int gc_mark_spin = 2000;
 HL_PRIM void **hl_gc_mark_grow( gc_mstack *stack ) {
 	int nsize = stack->size ? (((stack->size * 3) >> 1) & ~1) : 256;
 	void **nstack = (void**)malloc(sizeof(void**) * nsize);
-	void **base_stack = stack->end - stack->size;
-	int avail = (int)(stack->cur - base_stack);
+	void **base_stack = stack->size ? stack->end - stack->size : nullptr;
+	int avail = stack->size ? (int)(stack->cur - base_stack) : 0;
 	if( nstack == nullptr ) {
 		out_of_memory("markstack");
 		return nullptr;
 	}
-	memcpy(nstack, base_stack, avail * sizeof(void*));
+	if( avail )
+		memcpy(nstack, base_stack, avail * sizeof(void*));
 	free(base_stack);
 	stack->size = nsize;
 	stack->end = nstack + nsize;
@@ -1400,12 +1401,15 @@ static void gc_verify_start() {
 	gc_mstack *st = &global_mark_stack;
 	int count = GC_STACK_COUNT(st);
 	void **roots = (void**)malloc(count * sizeof(void*));
-	memcpy(roots, st->cur - count, count * sizeof(void*));
+	if( count )
+		memcpy(roots, st->cur - count, count * sizeof(void*));
 	gc_verify_count = 0;
 	gc_iter_pages(gc_verify_add_page);
 	gc_mark_flush_all();
-	memcpy(st->cur, roots, count * sizeof(void*));
-	st->cur += count;
+	if( count ) {
+		memcpy(st->cur, roots, count * sizeof(void*));
+		st->cur += count;
+	}
 	free(roots);
 	for(i=0;i<gc_verify_count;i++) {
 		gc_verify_page *v = &gc_verify_pages[i];
