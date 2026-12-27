@@ -51,6 +51,7 @@ jobs:
         if: matrix.target == 'linux'
         run: |
           sudo apt-get update -y
+          sudo apt-get install --no-install-recommends -y libwxgtk3.2-dev
           if [[ "${{ matrix.download_deps }}" == "true" ]]; then
             sudo apt-get install --no-install-recommends -y nasm libcurl4-openssl-dev
           else
@@ -79,6 +80,15 @@ jobs:
 
       - name: Check installed runtime
         run: '"${{ steps.build.outputs.install-dir }}/${{ matrix.runtime }}" --version'
+
+      - name: Check installed UI module
+        run: |
+          install_dir="${{ steps.build.outputs.install-dir }}"
+          ui_module=$(find "$install_dir" -type f -name ui.hdll -print -quit)
+          test -n "$ui_module"
+          reporter="$(dirname "$ui_module")/minta-ui-watchdog"
+          if [[ "${{ matrix.target }}" == "windows" ]]; then reporter="$reporter.exe"; fi
+          test -f "$reporter"
 
       - name: Build Haxelib tools
         if: matrix.target == 'linux' && matrix.architecture == 64
@@ -174,6 +184,12 @@ jobs:
             matrix.architecture == 'x86_32' && '32'
           }}
 
+    - name: Install wxWidgets runtime
+      if: matrix.os == 'linux'
+      run: |
+        sudo apt-get update -qqy
+        sudo apt-get install --no-install-recommends -qqy libwxgtk3.2-1t64
+
     - name: Install apt packages
       if: matrix.os == 'linux' && matrix.architecture != 'x86_64'
       run: |
@@ -193,7 +209,7 @@ jobs:
       run: |
         brew untap aws/tap || true
         brew update
-        brew install jpeg-turbo libvorbis sqlite mbedtls
+        brew install jpeg-turbo libvorbis sqlite mbedtls wxwidgets
 
     - name: Install binary (Linux/Mac)
       if: matrix.os != 'windows'
@@ -211,6 +227,7 @@ jobs:
         sudo mkdir -p /usr/local/{bin,lib,include}
         sudo cp -P "$binary_dir/minta" "$binary_dir/hl" /usr/local/bin/
         sudo cp -P "$library_dir"/libminta.* "$library_dir"/libhl.* "$library_dir"/*.hdll /usr/local/lib/
+        sudo cp "$library_dir/minta-ui-watchdog" /usr/local/lib/
         if [[ "${{ matrix.os }}" == "darwin" ]]; then
           sudo cp "$library_dir"/*.hdll "$library_dir"/*.dylib /usr/local/bin/
         fi

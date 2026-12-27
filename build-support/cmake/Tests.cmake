@@ -188,7 +188,7 @@ if(BUILD_TESTING)
     # hello.c
 
     add_custom_command(OUTPUT ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/test/hello/hello.c
-        COMMAND ${HAXE_COMPILER}
+        COMMAND ${HAXE_COMPILER} -D no-compilation
             -hl ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/test/hello/hello.c
             -cp ${CMAKE_SOURCE_DIR}/tests -main HelloWorld
     )
@@ -211,7 +211,7 @@ if(BUILD_TESTING)
     # threads.c
 
     add_custom_command(OUTPUT ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/test/threads/threads.c
-        COMMAND ${HAXE_COMPILER}
+        COMMAND ${HAXE_COMPILER} -D no-compilation
             -hl ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/test/threads/threads.c
             -cp ${CMAKE_SOURCE_DIR}/tests -main Threads
     )

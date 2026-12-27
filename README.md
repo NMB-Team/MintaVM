@@ -82,6 +82,31 @@ coverage.
 
 The VM normally compiles functions when the program starts. With `minta --lazy-jit hello.hl`, functions are compiled when first called. That can reduce startup work when much of the program is unused at launch, but it moves some cost to the first call. Compare both modes on your own workload. Debugging and hot reload still use eager compilation.
 
+## Native desktop UI
+
+The optional `ui` module uses wxWidgets on Windows, Linux and macOS. It does not initialize a GUI until the application asks for one. Build without the module using `--modules core`; no wxWidgets or GTK dependency is linked into the VM. Windows builds fetch the pinned wxWidgets 3.4.0 sources. On Linux install the distribution's wxGTK development package (e.g. `libwxgtk3.2-dev`); macOS requires wxWidgets 3.2 or newer. The Linux package requires the corresponding system wxGTK runtime.
+
+Register the Haxe integration as `minta`, then compile this example with `haxe -lib minta -main Main -hl app.hl`:
+
+```haxe
+import minta.ui.App;
+import minta.ui.Window;
+
+class Main {
+	static function main() {
+		var window = new Window("Native application");
+		var label = window.label("Hello from MintaVM");
+		window.button("Change text", function() label.text = "Hello again");
+		window.show();
+		App.run();
+	}
+}
+```
+
+Create, update and destroy widgets on the main thread. Native parent windows own their children; destroying a window invalidates its child handles. The API also supports panels, text inputs, checkboxes and lists. Existing `hl.UI` dialogs, log windows, file selection and clipboard bindings remain available.
+
+`minta.ui.Watchdog` watches heartbeats on a native worker, reports missed heartbeats through a separate `minta-ui-watchdog` process, and never injects code into a stalled thread. Call `tick()` regularly and pause it for intentional long waits; `stop()` ends monitoring. Keep the reporter executable next to `ui.hdll`. If the GUI cannot be opened, the timeout is still logged to stderr. Legacy sentinel callbacks run only when the caller reaches its next `tick()` after a timeout.
+
 ## License
 
 See [LICENSE](LICENSE).
