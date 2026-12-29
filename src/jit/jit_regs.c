@@ -493,6 +493,15 @@ static void regs_extend_debug_liveness( regs_ctx *ctx ) {
 	}
 }
 
+static int persist_stack_size( regs_ctx *ctx ) {
+	int size = ctx->persists_uses[0] * ctx->jit->cfg.min_stack_args_size;
+
+	if( JIT_WIN64_XMM && ctx->persists_uses[1] )
+		return size + jit_pad_size(size,16) + ctx->persists_uses[1] * 16;
+
+	return size + ctx->persists_uses[1] * ctx->jit->cfg.min_stack_args_size;
+}
+
 static void regs_assign_regs( regs_ctx *ctx ) {
 	jit_ctx *jit = ctx->jit;
 	// assign args
@@ -635,7 +644,7 @@ static void regs_assign_regs( regs_ctx *ctx ) {
 	}
 	// assign stack regs
 	int nvalues = jit->value_count + jit->phi_count;
-	int persists_size = (ctx->persists_uses[0] + ctx->persists_uses[1]) * jit->cfg.min_stack_args_size;
+	int persists_size = persist_stack_size(ctx);
 	ctx->stack_offset = persists_size + jit_pad_size(persists_size,jit->cfg.stack_align);
 	for(int i=0;i<nvalues;i++) {
 		value_info *v = ctx->values + i;
@@ -747,7 +756,7 @@ static void regs_emit_instrs( regs_ctx *ctx ) {
 	int write_index = 1;
 	ctx->pos_map[0] = 0;
 
-	int persists_size = (ctx->persists_uses[0] + ctx->persists_uses[1]) * jit->cfg.min_stack_args_size;
+	int persists_size = persist_stack_size(ctx);
 	int stack_offset = ctx->stack_size + ctx->stack_offset - persists_size;
 	int push_size = HL_WSIZE * 2 + persists_size; // RIP + RBP save
 	if( jit->cfg.stack_align ) {
@@ -858,12 +867,17 @@ static void regs_emit_instrs( regs_ctx *ctx ) {
 			break;
 		case ENTER:
 			{
-				EMIT(PUSH,jit->cfg.stack_pos,UNUSED,M_PTR);
-				regs_emit_mov(ctx,jit->cfg.stack_pos,jit->cfg.stack_reg,M_PTR);
-				for(int i=0;i<ctx->persists_uses[0];i++)
-					EMIT(PUSH,ctx->jit->cfg.regs.persist[i],UNUSED,M_PTR);
-				for(int i=0;i<ctx->persists_uses[1];i++)
-					EMIT(PUSH,ctx->jit->cfg.floats.persist[i],UNUSED,M_F64);
+				if( JIT_WIN64_XMM && ctx->persists_uses[1] ) {
+					regs_emit(ctx,UNUSED,ENTER,ctx->persists_uses[0],ctx->persists_uses[1],M_NONE,persists_size);
+				} else {
+					EMIT(PUSH,jit->cfg.stack_pos,UNUSED,M_PTR);
+					regs_emit_mov(ctx,jit->cfg.stack_pos,jit->cfg.stack_reg,M_PTR);
+					for(int i=0;i<ctx->persists_uses[0];i++)
+						EMIT(PUSH,ctx->jit->cfg.regs.persist[i],UNUSED,M_PTR);
+					for(int i=0;i<ctx->persists_uses[1];i++)
+						EMIT(PUSH,ctx->jit->cfg.floats.persist[i],UNUSED,M_F64);
+				}
+
 				// probe large frames page by page : skipping the guard page on Windows leaves
 				// guard pages in the middle of the stack, which profiler can't read
 				if( stack_offset >= STACK_PROBE_SIZE ) {
@@ -920,6 +934,12 @@ static void regs_emit_instrs( regs_ctx *ctx ) {
 				if( jit->mod->debug && ctx->emit_pos == ctx->pos_map[cur_op] )
 					EMIT(NOP,UNUSED,UNUSED,M_NONE);
 				int epilog_start = ctx->emit_pos;
+				if( JIT_WIN64_XMM && ctx->persists_uses[1] ) {
+					regs_emit(ctx,UNUSED,RET,UNUSED,UNUSED,M_NONE,persists_size);
+					ctx->epilog_pos = epilog_start;
+					break;
+				}
+
 				if( stack_offset )
 					regs_emit(ctx,UNUSED,STACK_OFFS,UNUSED,UNUSED,M_PTR,stack_offset);
 				for(int i=ctx->persists_uses[1]-1;i>=0;i--)
@@ -971,12 +991,14 @@ void hl_regs_flush( jit_ctx *jit ) {
 	int_arr_free(&regs_track);
 
 	// register persist backup for debugger
-	int nsaved = 0;
+	int saved_offset = 0;
 	for(int mode=0;mode<2;mode++) {
 		reg_config *cfg = mode ? &jit->cfg.floats : &jit->cfg.regs;
 		for(int i=0;i<ctx->persists_uses[mode];i++) {
 			int_arr_add(regs_track, -1);
-			int_arr_add(regs_track, -(++nsaved) * jit->cfg.min_stack_args_size); // offset from EBP
+			int width = JIT_WIN64_XMM && mode ? 16 : jit->cfg.min_stack_args_size;
+			saved_offset += jit_pad_size(saved_offset,width) + width;
+			int_arr_add(regs_track, -saved_offset);
 			int_arr_add(regs_track, 0);
 			int_arr_add(regs_track, cfg->persist[i]);
 		}

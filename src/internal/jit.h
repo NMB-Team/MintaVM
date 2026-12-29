@@ -224,6 +224,12 @@ typedef struct {
 	int trampoline;
 } jit_special_funs;
 
+#if IS_WINCALL64 && (defined(_M_X64) || defined(__x86_64__))
+#	define JIT_WIN64_XMM 1
+#else
+#	define JIT_WIN64_XMM 0
+#endif
+
 struct _jit_ctx {
 	hl_module *mod;
 	hl_function *fun;
@@ -254,6 +260,9 @@ struct _jit_ctx {
 	int *reg_pos_map;
 	int *regs_track;
 	// codegen output
+#ifdef WIN64_UNWIND_TABLES
+	int unwind_offset;
+#endif
 	int code_size;
 	unsigned char *code_instrs;
 	int *code_pos_map;

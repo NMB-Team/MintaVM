@@ -120,6 +120,7 @@ typedef enum {
 	FLDCW,
 	// SSE
 	MOVQ,
+	MOVAPS,
 	MOVSD,
 	MOVSS,
 	COMISD,
@@ -255,6 +256,7 @@ static opform OP_FORMS[] = {
 	{ "FLDCW", 0, RM(0xD9, 5) },
 	// SSE
 	{ "MOVQ", 0x660F6E },
+	{ "MOVAPS", LONG_OP(0x0F28), LONG_OP(0x0F29) },
 	{ "MOVSD", 0xF20F10, 0xF20F11  },
 	{ "MOVSS", 0xF30F10, 0xF30F11  },
 	{ "COMISD", LONG_RM(0x660F2F,1) },
@@ -361,6 +363,17 @@ struct _code_ctx {
 	int const_table_pos;
 	int null_access_pos;
 	int null_field_pos;
+#ifdef WIN64_UNWIND_TABLES
+	// up to seven integer saves, ten xmm saves and the frame setup
+	unsigned short unwind_codes[2 * (7 + 10) + 4];
+	int unwind_count;
+	int prolog_size;
+#endif
+#if JIT_WIN64_XMM
+	int saved_gp;
+	int saved_xmm;
+	int save_size;
+#endif
 	int wbarrier_pos;
 	int marking_limit; // position in const_table, see hl_gc_add_marking_limit
 	int_arr wbarriers; // (jump offset, op index) for each write barrier of the function
@@ -780,17 +793,22 @@ static void emit_vex( code_ctx *ctx, CpuOp op, ereg out, ereg a, ereg b ) {
 #define OP_SIZE_SMALL	16
 #define OP_SIZE_MEDIUM	32
 #define OP_SIZE_BIG		64
+#define WIN64_FRAME_BYTES	192
 
 static int max_op_size( einstr *e ) {
 	int size;
 	switch( e->op ) {
+	case ENTER:
+		return WIN64_FRAME_BYTES;
+	case RET:
+		size = e->size_offs ? WIN64_FRAME_BYTES : OP_SIZE_SMALL;
+		break;
 	case LOAD_ARG:
 		size = OP_SIZE_NONE;
 		break;
 	case NOP:
 	case JUMP:
 	case JCOND:
-	case RET:
 	case PUSH:
 	case POP:
 	case PUSH_CONST:
@@ -1323,6 +1341,125 @@ static void emit_wbarrier_call( code_ctx *ctx, int jump_pos, int op ) {
 	W(ctx->pos_map[op+1] - (byte_count(ctx->code) + 4));
 }
 
+#if JIT_WIN64_XMM
+#	ifdef WIN64_UNWIND_TABLES
+enum {
+	UW_PUSH_NONVOL = 0,
+	UW_ALLOC_LARGE = 1,
+	UW_ALLOC_SMALL = 2,
+	UW_SET_FPREG = 3,
+	UW_SAVE_NONVOL = 4,
+	UW_SAVE_XMM128 = 8,
+};
+
+static void record_unwind( code_ctx *ctx, int start, int op, int info, int offset ) {
+	int pos = ctx->code.cur - start;
+	int slots = offset >= 0 ? 2 : 1;
+
+	if( pos > 255 || ctx->unwind_count + slots > (int)(sizeof(ctx->unwind_codes) / sizeof(*ctx->unwind_codes)) )
+		jit_assert();
+
+	// windows reads operations in reverse prolog order, with operands following each code
+	if( offset >= 0 )
+		ctx->unwind_codes[ctx->unwind_count++] = (unsigned short)offset;
+
+	ctx->unwind_codes[ctx->unwind_count++] = (unsigned short)(pos | (op << 8) | (info << 12));
+	ctx->prolog_size = pos;
+}
+
+static void append_unwind( code_ctx *ctx ) {
+	int count = ctx->unwind_count;
+	int capacity = 4 + count * 2 + 16;
+
+	if( !count ) return;
+
+	byte_reserve(ctx->code,capacity);
+	ctx->code.cur -= capacity;
+
+	ctx->jit->unwind_offset = ctx->jit->out_pos + ctx->code.cur;
+	B(1);
+	B(ctx->prolog_size);
+	B(count);
+	B(RBP | ((ctx->save_size / 16) << 4));
+
+	for(int i=count-1;i>=0;i--) {
+		int code = ctx->unwind_codes[i];
+		B(code);
+		B(code >> 8);
+	}
+
+	ctx->unwind_count = 0;
+	align_function(ctx);
+}
+#	else
+#		define record_unwind(ctx,start,op,info,offset) ((void)0)
+#		define append_unwind(ctx) ((void)0)
+#	endif
+
+static void emit_win64_frame( code_ctx *ctx, int ngp, int nxmm, int size ) {
+	regs_config *cfg = &ctx->jit->cfg;
+#	ifdef WIN64_UNWIND_TABLES
+	int start = ctx->code.cur;
+#	endif
+
+	ctx->saved_gp = ngp;
+	ctx->saved_xmm = nxmm;
+	ctx->save_size = size;
+
+	if( (size & 15) || size > 15 * 16 ) jit_assert();
+
+	byte_reserve(ctx->code,WIN64_FRAME_BYTES);
+	ctx->code.cur -= WIN64_FRAME_BYTES;
+
+	EMIT(_PUSH,R(RBP),UNUSED,M_PTR);
+	record_unwind(ctx,start,UW_PUSH_NONVOL,RBP,-1);
+
+	EMIT(SUB,R(RSP),MK_CONST(size),M_PTR);
+	if( size <= 128 )
+		record_unwind(ctx,start,UW_ALLOC_SMALL,size / 8 - 1,-1);
+	else
+		record_unwind(ctx,start,UW_ALLOC_LARGE,0,size / 8);
+
+	// keep rbp at the caller's saved frame pointer for stack walking and argument access
+	EMIT(_LEA,R(RBP),MK_ADDR(RSP,size),M_PTR);
+	record_unwind(ctx,start,UW_SET_FPREG,0,-1);
+
+	for(int i=0;i<ngp;i++) {
+		ereg reg = cfg->regs.persist[i];
+		int offset = (i + 1) * HL_WSIZE;
+
+		EMIT(_MOV,MK_ADDR(RBP,-offset),reg,M_PTR);
+		record_unwind(ctx,start,UW_SAVE_NONVOL,REG_REG(reg),(size - offset) / 8);
+	}
+
+	for(int i=0;i<nxmm;i++) {
+		ereg reg = cfg->floats.persist[i];
+		int offset = (nxmm - i - 1) * 16;
+
+		EMIT(MOVAPS,MK_ADDR(RSP,offset),reg,M_NONE);
+		record_unwind(ctx,start,UW_SAVE_XMM128,REG_REG(reg) - REG_REG(MMX(0)),offset / 16);
+	}
+}
+
+static void emit_win64_restore( code_ctx *ctx ) {
+	regs_config *cfg = &ctx->jit->cfg;
+
+	byte_reserve(ctx->code,WIN64_FRAME_BYTES);
+	ctx->code.cur -= WIN64_FRAME_BYTES;
+
+	for(int i=0;i<ctx->saved_xmm;i++) {
+		int offset = (ctx->saved_xmm - i - 1) * 16 - ctx->save_size;
+		EMIT(MOVAPS,cfg->floats.persist[i],MK_ADDR(RBP,offset),M_NONE);
+	}
+
+	for(int i=0;i<ctx->saved_gp;i++)
+		EMIT(_MOV,cfg->regs.persist[i],MK_ADDR(RBP,-(i + 1) * HL_WSIZE),M_PTR);
+
+	EMIT(_LEA,R(RSP),MK_ADDR(RBP,0),M_PTR);
+	EMIT(_POP,R(RBP),UNUSED,M_PTR);
+}
+#endif
+
 void hl_codegen_function( jit_ctx *jit ) {
 	code_ctx *ctx = jit->code;
 	ctx->flushed = false;
@@ -1408,6 +1545,11 @@ void hl_codegen_function( jit_ctx *jit ) {
 			int_arr_add(ctx->wbarriers, cur_pos);
 			W(0);
 			break;
+#		if JIT_WIN64_XMM
+		case ENTER:
+			emit_win64_frame(ctx,e->a,e->b,e->size_offs);
+			break;
+#		endif
 		case PUSH:
 			if( IS_FLOAT(e->mode) ) {
 				if( !IS_REG(e->a) )
@@ -1451,6 +1593,10 @@ void hl_codegen_function( jit_ctx *jit ) {
 			BREAK();
 			break;
 		case RET:
+#			if JIT_WIN64_XMM
+			if( e->size_offs )
+				emit_win64_restore(ctx);
+#			endif
 			if( !IS_NULL(e->a) ) {
 				ereg ret = IS_FLOAT(e->mode) ? MMX(0) : R(RAX);
 				if( e->a != ret ) emit_mov(ctx, ret, e->a, e->mode);
@@ -1889,6 +2035,9 @@ void hl_codegen_function( jit_ctx *jit ) {
 		emit_wbarrier_call(ctx, int_arr_get(ctx->wbarriers,i), int_arr_get(ctx->wbarriers,i+1));
 	}
 	align_function(ctx);
+#	if JIT_WIN64_XMM
+	append_unwind(ctx);
+#	endif
 	hl_codegen_flush(jit);
 	for(int i=0;i<int_arr_count(ctx->short_jumps);i+=2) {
 		int pos = int_arr_get(ctx->short_jumps,i);
@@ -2092,34 +2241,49 @@ void hl_codegen_init( jit_ctx *jit ) {
 	// generate the trampoline, entered with [rsp] = call site and R11 = the native
 	if( jit->mod->debug ) {
 		int shadow = IS_WINCALL64 ? 0x20 : 0;
-		int nregs = cfg->regs.npersists + cfg->floats.npersists;
-		int regs_size = nregs * HL_WSIZE;
+		int regs_size = cfg->regs.npersists * HL_WSIZE;
 		regs_size += jit_pad_size(regs_size,cfg->stack_align);
+#		if JIT_WIN64_XMM
+		regs_size += cfg->floats.npersists * 16;
+#		endif
 		int frame = shadow + TRAMPOLINE_STACK_ARGS + regs_size;
 
 		byte_reserve(ctx->code,1024);
 		ctx->code.cur -= 1024;
 		jit->code_funs.trampoline = jit->out_pos + byte_count(ctx->code);
 
+#		if JIT_WIN64_XMM
+		emit_win64_frame(ctx,cfg->regs.npersists,cfg->floats.npersists,regs_size);
+		EMIT(SUB,R(RSP),MK_CONST(shadow + TRAMPOLINE_STACK_ARGS),M_PTR);
+#		else
 		EMIT(_PUSH,R(RBP),UNUSED,M_PTR);
 		EMIT(_MOV,R(RBP),R(RSP),M_PTR);
 		EMIT(SUB,R(RSP),MK_CONST(frame),M_PTR);
-		for(int i=0;i<nregs;i++) {
-			bool is_float = i >= cfg->regs.npersists;
-			ereg r = is_float ? cfg->floats.persist[i - cfg->regs.npersists] : cfg->regs.persist[i];
-			emit_mov(ctx, MK_ADDR(RSP,shadow + TRAMPOLINE_STACK_ARGS + i * HL_WSIZE), r, is_float ? M_F64 : M_PTR);
-		}
+		for(int i=0;i<cfg->regs.npersists;i++)
+			emit_mov(ctx, MK_ADDR(RSP,shadow + TRAMPOLINE_STACK_ARGS + i * HL_WSIZE), cfg->regs.persist[i], M_PTR);
+#		endif
+
 		for(int i=0;i<TRAMPOLINE_STACK_ARGS;i+=HL_WSIZE) {
 			EMIT(_MOV,R(R10),MK_ADDR(RSP,frame + shadow + HL_WSIZE * 2 + i),M_PTR);
 			emit_mov(ctx, MK_ADDR(RSP,shadow + i), R(R10), M_PTR);
 		}
+
 		EMIT(_CALL,RTMP,UNUSED,M_PTR);
 		if( hl_jit_trampoline < 0 ) hl_jit_trampoline = jit->out_pos + byte_count(ctx->code);
 		emit_mov(ctx, MK_ADDR(RSP,-HL_WSIZE), R(RBP), M_PTR);
+
+#		if JIT_WIN64_XMM
+		emit_win64_restore(ctx);
+#		else
 		EMIT(ADD,R(RSP),MK_CONST(frame),M_PTR);
 		EMIT(_POP,R(RBP),UNUSED,M_PTR);
+#		endif
 		EMIT(_RET,UNUSED,UNUSED,M_NONE);
 
+#		if JIT_WIN64_XMM
+		align_function(ctx);
+		append_unwind(ctx);
+#		endif
 		flush_function(ctx, jit->code_funs.trampoline);
 	}
 

@@ -100,7 +100,9 @@ void hl_jit_define_function( jit_ctx *ctx, int start, int size ) {
 	int fid = ctx->fdef_index++;
 	if( fid >= ctx->mod->unwind_table_size ) jit_assert();
 	ctx->mod->unwind_table[fid].BeginAddress = start;
-	ctx->mod->unwind_table[fid].EndAddress = start + size;
+	ctx->mod->unwind_table[fid].EndAddress = ctx->unwind_offset ? ctx->unwind_offset : start + size;
+	ctx->mod->unwind_table[fid].UnwindData = ctx->unwind_offset;
+	ctx->unwind_offset = 0;
 #endif
 }
 
