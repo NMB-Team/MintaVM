@@ -10,6 +10,15 @@ if(BUILD_TESTING)
         )
         target_include_directories(jit_args_test PRIVATE src/internal)
         target_link_libraries(jit_args_test libminta)
+
+        if(MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$")
+            enable_language(ASM_MASM)
+            add_library(jit_xmm_probe OBJECT tests/jit_xmm_probe.asm)
+            set_target_properties(jit_xmm_probe PROPERTIES COMPILE_OPTIONS "")
+            target_sources(jit_args_test PRIVATE $<TARGET_OBJECTS:jit_xmm_probe>)
+            target_compile_definitions(jit_args_test PRIVATE JIT_XMM_PROBE)
+        endif()
+
         add_test(NAME jit_arguments COMMAND jit_args_test)
 
         add_executable(jit_alloc_test

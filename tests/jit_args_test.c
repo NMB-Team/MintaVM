@@ -5,6 +5,31 @@
 #include <jit.h>
 #include <assert.h>
 
+#ifdef JIT_XMM_PROBE
+extern int probe_xmm( int (*call)(void), unsigned int *lanes );
+
+static void check_xmm( int (*call)(void), int count, int expected ) {
+	enum { FIRST_XMM = 6, LANES = 4, COUNT = (16 - FIRST_XMM) * LANES };
+	unsigned int lanes[COUNT];
+	const unsigned int seed = 0xA5000000u;
+
+	for(int i=0;i<COUNT;i++)
+		lanes[i] = seed + i;
+
+	int result = probe_xmm(call,lanes);
+
+	for(int i=0;i<COUNT;i++) {
+		if( lanes[i] != seed + i ) {
+			fprintf(stderr,"%d float arguments: xmm%d lane %d got %08X, expected %08X\n",
+				count,FIRST_XMM + i / LANES,i % LANES,lanes[i],seed + i);
+			abort();
+		}
+	}
+
+	assert(result == expected);
+}
+#endif
+
 typedef enum { INTEGERS, FLOATS, ALTERNATING, OBJECTS, PATTERN_COUNT } arg_pattern;
 static const char *pattern_names[] = { "integer", "float", "alternating int/float", "object/int/float" };
 
@@ -169,6 +194,11 @@ int main(void) {
 			printf("%d arguments (%s): got %d, expected %d\n", count, pattern_names[pattern], result, expected);
 			fflush(stdout);
 			assert(result == expected);
+
+#			ifdef JIT_XMM_PROBE
+			if( pattern == FLOATS )
+				check_xmm(call,count,expected);
+#			endif
 		}
 	}
 
