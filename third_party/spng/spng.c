@@ -1520,6 +1520,31 @@ static int read_scanline_bytes(spng_ctx* ctx, unsigned char* dest, size_t len) {
 	return 0;
 }
 
+/* complete the frame's zlib stream, including its checksum and any trailing fdAT chunks */
+static int finish_fdat_stream(spng_ctx *ctx)
+{
+	unsigned char extra;
+	z_stream *zstream = &ctx->zstream;
+	int ret;
+	uint32_t bytes_read;
+
+	zstream->avail_out = 1;
+	zstream->next_out = &extra;
+	for(;;)
+	{
+		ret = inflate(zstream, Z_NO_FLUSH);
+		if(!zstream->avail_out) return SPNG_EIDAT_STREAM;
+		if(ret == Z_STREAM_END) return 0;
+		if(ret == Z_OK) continue;
+		if(ret != Z_BUF_ERROR) return SPNG_EIDAT_STREAM;
+
+		ret = read_fdat_bytes(ctx, &bytes_read);
+		if(ret) return ret;
+		zstream->avail_in = bytes_read;
+		zstream->next_in = ctx->data;
+	}
+}
+
 static uint8_t paeth(uint8_t a, uint8_t b, uint8_t c) {
 	int16_t p = a + b - c;
 	int16_t pa = abs(p - a);
@@ -3727,6 +3752,11 @@ int spng_decode_scanline(spng_ctx* ctx, void* out, size_t len) {
 	ret = update_row_info(ctx);
 
 	if (ret == SPNG_EOI) {
+		if (ctx->reading_fdat) {
+			int error = finish_fdat_stream(ctx);
+			if (error)
+				return decode_err(ctx, error);
+		}
 		if (ctx->cur_chunk_bytes_left) /* zlib stream ended before an IDAT chunk boundary */
 		{                              /* Discard the rest of the chunk */
 			int error = discard_chunk_bytes(ctx, ctx->cur_chunk_bytes_left);
@@ -4206,25 +4236,21 @@ int spng_decode_image(spng_ctx* ctx, void* out, size_t len, int fmt, int flags) 
 /* Helper to calculate frame dimensions for APNG */
 static int calculate_frame_subimages(spng_ctx *ctx, uint32_t frame_width, uint32_t frame_height)
 {
-	struct spng_subimage *sub = ctx->subimage;
-	int i;
+	uint32_t canvas_width = ctx->ihdr.width;
+	uint32_t canvas_height = ctx->ihdr.height;
+	int ret;
 
-	/* Clear subimages */
-	for(i = 0; i < 7; i++) memset(&sub[i], 0, sizeof(struct spng_subimage));
-
+	memset(ctx->subimage, 0, sizeof(ctx->subimage));
 	ctx->widest_pass = 0;
 	ctx->last_pass = 0;
 
-	/* Frames are never interlaced in APNG */
-	sub[0].width = frame_width;
-	sub[0].height = frame_height;
-
-	int ret = calculate_scanline_width(&ctx->ihdr, frame_width, &sub[0].scanline_width);
-	if(ret) return ret;
-
-	ctx->last_pass = 0;
-
-	return 0;
+	/* frame data inherits the IHDR interlace method */
+	ctx->ihdr.width = frame_width;
+	ctx->ihdr.height = frame_height;
+	ret = calculate_subimages(ctx);
+	ctx->ihdr.width = canvas_width;
+	ctx->ihdr.height = canvas_height;
+	return ret;
 }
 
 int spng_decode_frame(spng_ctx *ctx, void *out, size_t len, int fmt, int flags, struct spng_fctl *fctl)
@@ -4235,6 +4261,7 @@ int spng_decode_frame(spng_ctx *ctx, void *out, size_t len, int fmt, int flags, 
 	/* Must have decoded the default image first */
 	if(ctx->state < SPNG_STATE_EOI) return SPNG_EBADSTATE;
 	if(!ctx->is_apng) return SPNG_ECHUNKAVAIL;
+	if(fmt != ctx->fmt) return SPNG_EFMT;
 
 	int ret;
 
@@ -4289,13 +4316,24 @@ int spng_decode_frame(spng_ctx *ctx, void *out, size_t len, int fmt, int flags, 
 			ctx->fctl.blend_op = data[25];
 
 			if(!ctx->fctl.width || !ctx->fctl.height) return decode_err(ctx, SPNG_EFCTL);
-			if(ctx->fctl.x_offset + ctx->fctl.width > ctx->ihdr.width) return decode_err(ctx, SPNG_EFCTL);
-			if(ctx->fctl.y_offset + ctx->fctl.height > ctx->ihdr.height) return decode_err(ctx, SPNG_EFCTL);
+			if(ctx->fctl.width > ctx->ihdr.width || ctx->fctl.x_offset > ctx->ihdr.width - ctx->fctl.width) return decode_err(ctx, SPNG_EFCTL);
+			if(ctx->fctl.height > ctx->ihdr.height || ctx->fctl.y_offset > ctx->ihdr.height - ctx->fctl.height) return decode_err(ctx, SPNG_EFCTL);
 			if(ctx->fctl.dispose_op > 2) return decode_err(ctx, SPNG_EFCTL);
 			if(ctx->fctl.blend_op > 1) return decode_err(ctx, SPNG_EFCTL);
 
 			ctx->stored.fctl = 1;
 			break;
+		}
+
+		/* a frame may end with empty fdAT chunks; their sequence numbers still count */
+		if(!memcmp(chunk.type, type_fdat, 4))
+		{
+			if(chunk.length != 4) return decode_err(ctx, SPNG_EAPNG);
+			ret = read_chunk_bytes(ctx, 4);
+			if(ret) return decode_err(ctx, ret);
+			if(read_u32(ctx->data) != ctx->next_seq_num) return decode_err(ctx, SPNG_EAPNG);
+			ctx->next_seq_num++;
+			continue;
 		}
 
 		/* Skip other chunks (ancillary post-IDAT chunks, extra IDATs) */
@@ -4354,27 +4392,29 @@ int spng_decode_frame(spng_ctx *ctx, void *out, size_t len, int fmt, int flags, 
 	ret = calculate_frame_subimages(ctx, ctx->fctl.width, ctx->fctl.height);
 	if(ret) return decode_err(ctx, ret);
 
-	/* Calculate frame image width for output format */
-	ret = calculate_image_width(&ctx->ihdr, fmt, &ctx->image_width);
+	/* frame rows are measured against the frame, not the canvas */
+	struct spng_ihdr frame_ihdr = ctx->ihdr;
+	frame_ihdr.width = ctx->fctl.width;
+	frame_ihdr.height = ctx->fctl.height;
+	ret = calculate_image_width(&frame_ihdr, fmt, &ctx->image_width);
 	if(ret) return decode_err(ctx, ret);
 
-	/* Recalculate image_width based on frame width, not IHDR width */
-	size_t frame_pixel_size = ctx->pixel_size;
-	if(!frame_pixel_size)
-	{
-		/* pixel_size may not be set yet if this is the first frame */
-		if(fmt == SPNG_FMT_RGBA8) frame_pixel_size = 4;
-		else if(fmt == SPNG_FMT_RGBA16) frame_pixel_size = 8;
-		else if(fmt == SPNG_FMT_RGB8) frame_pixel_size = 3;
-		else if(fmt == SPNG_FMT_G8) frame_pixel_size = 1;
-		else if(fmt == SPNG_FMT_GA8) frame_pixel_size = 2;
-		else if(fmt & (SPNG_FMT_PNG | SPNG_FMT_RAW)) frame_pixel_size = ctx->bytes_per_pixel;
-	}
+	size_t frame_pixel_size = 4;
+	if(fmt == SPNG_FMT_RGBA16) frame_pixel_size = 8;
+	else if(fmt == SPNG_FMT_RGB8) frame_pixel_size = 3;
+	else if(fmt == SPNG_FMT_G8) frame_pixel_size = 1;
+	else if(fmt == SPNG_FMT_GA8) frame_pixel_size = 2;
+	else if(fmt & (SPNG_FMT_PNG | SPNG_FMT_RAW)) frame_pixel_size = ctx->bytes_per_pixel;
 
-	if(fmt & (SPNG_FMT_PNG | SPNG_FMT_RAW))
-		ctx->image_width = ctx->subimage[0].scanline_width - 1;
-	else
-		ctx->image_width = (size_t)ctx->fctl.width * frame_pixel_size;
+	struct spng_subimage *sub = ctx->subimage;
+	int i;
+	for(i = 0; i <= ctx->last_pass; i++)
+	{
+		if(!sub[i].scanline_width) continue;
+		if(fmt & (SPNG_FMT_PNG | SPNG_FMT_RAW)) sub[i].out_width = sub[i].scanline_width - 1;
+		else sub[i].out_width = (size_t)sub[i].width * frame_pixel_size;
+		if(sub[i].out_width > UINT32_MAX) return decode_err(ctx, SPNG_EOVERFLOW);
+	}
 
 	/* Reallocate scanline buffers if needed */
 	size_t scanline_buf_size = ctx->subimage[ctx->widest_pass].scanline_width + 32;
@@ -4391,6 +4431,12 @@ int spng_decode_frame(spng_ctx *ctx, void *out, size_t len, int fmt, int flags, 
 	ctx->prev_scanline = ctx->prev_scanline_buf;
 	ctx->row_buf = NULL;
 	ctx->row = NULL;
+	if(ctx->ihdr.interlace_method)
+	{
+		ctx->row_buf = spng__malloc(ctx, ctx->image_width);
+		ctx->row = ctx->row_buf;
+		if(ctx->row == NULL) return decode_err(ctx, SPNG_EMEM);
+	}
 
 	if(ctx->scanline == NULL || ctx->prev_scanline == NULL)
 		return decode_err(ctx, SPNG_EMEM);
@@ -4400,11 +4446,6 @@ int spng_decode_frame(spng_ctx *ctx, void *out, size_t len, int fmt, int flags, 
 
 	ctx->reading_fdat = 1;
 	ctx->state = SPNG_STATE_DECODE_INIT;
-
-	/* out_width for this frame */
-	struct spng_subimage *sub = ctx->subimage;
-	if(fmt & (SPNG_FMT_PNG | SPNG_FMT_RAW)) sub[0].out_width = sub[0].scanline_width - 1;
-	else sub[0].out_width = (size_t)ctx->fctl.width * frame_pixel_size;
 
 	/* Read first filter byte */
 	ret = read_scanline_bytes(ctx, &ctx->row_info.filter, 1);
@@ -4417,12 +4458,8 @@ int spng_decode_frame(spng_ctx *ctx, void *out, size_t len, int fmt, int flags, 
 	/* One-shot frame decode */
 	if(out == NULL) return 1;
 
-	size_t frame_size;
-	if(fmt & (SPNG_FMT_PNG | SPNG_FMT_RAW))
-		frame_size = ctx->image_width * ctx->fctl.height;
-	else
-		frame_size = (size_t)ctx->fctl.width * ctx->fctl.height * frame_pixel_size;
-
+	if(ctx->image_width > SIZE_MAX / ctx->fctl.height) return decode_err(ctx, SPNG_EOVERFLOW);
+	size_t frame_size = ctx->image_width * ctx->fctl.height;
 	if(len < frame_size) return SPNG_EBUFSIZ;
 
 	do

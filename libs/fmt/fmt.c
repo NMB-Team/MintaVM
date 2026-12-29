@@ -37,12 +37,9 @@ static bool png_format_info( int format, int *spng_format, int *bytes_per_pixel 
 		*bytes_per_pixel = 4;
 		break;
 	case 12:
-	case 15:
-		*spng_format = SPNG_FMT_GA16;
-		*bytes_per_pixel = 4;
-		break;
 	case 13:
 	case 14:
+	case 15:
 		*spng_format = SPNG_FMT_RGBA16;
 		*bytes_per_pixel = 8;
 		break;
@@ -52,7 +49,40 @@ static bool png_format_info( int format, int *spng_format, int *bytes_per_pixel 
 	return true;
 }
 
-static void png_copy_to_output( unsigned char *decoded, vbyte *out, int width, int height, int stride, size_t row_size, int format, int flags ) {
+static bool png_output_stride(int width, int height, int stride, int format, int *flags, size_t *row_stride) {
+	int bytes_per_pixel;
+	uint64_t bytes;
+	if( width <= 0 || height <= 0 )
+		return false;
+	switch( format ) {
+	case 0:
+	case 1: bytes_per_pixel = 3; break;
+	case 7:
+	case 8:
+	case 9:
+	case 10:
+	case 15: bytes_per_pixel = 4; break;
+	case 12: bytes_per_pixel = 2; break;
+	case 13: bytes_per_pixel = 6; break;
+	case 14: bytes_per_pixel = 8; break;
+	default: return false;
+	}
+	if( stride < 0 ) {
+		*flags ^= 1;
+		bytes = (uint64_t)-(int64_t)stride;
+	} else {
+		bytes = (uint64_t)stride;
+	}
+	// the format ABI expresses 16-bit row strides in samples, not bytes
+	if( format >= 12 )
+		bytes *= 2;
+	if( bytes < (uint64_t)width * bytes_per_pixel || bytes > SIZE_MAX / (size_t)height )
+		return false;
+	*row_stride = (size_t)bytes;
+	return true;
+}
+
+static void png_copy_to_output( unsigned char *decoded, vbyte *out, int width, int height, size_t stride, size_t row_size, int format, int flags ) {
 	int y, x;
 	for(y=0;y<height;y++) {
 		unsigned char *src = decoded + y * row_size;
@@ -61,7 +91,6 @@ static void png_copy_to_output( unsigned char *decoded, vbyte *out, int width, i
 		case 0:
 		case 7:
 		case 14:
-		case 15:
 			memcpy(dst,src,row_size);
 			break;
 		case 1:
@@ -105,10 +134,17 @@ static void png_copy_to_output( unsigned char *decoded, vbyte *out, int width, i
 			break;
 		case 12:
 			for(x=0;x<width;x++) {
-				dst[0] = src[0];
-				dst[1] = src[1];
-				src += 4;
+				memcpy(dst,src,2);
+				src += 8;
 				dst += 2;
+			}
+			break;
+		case 15:
+			for(x=0;x<width;x++) {
+				memcpy(dst,src,2);
+				memcpy(dst + 2,src + 6,2);
+				src += 8;
+				dst += 4;
 			}
 			break;
 		case 13:
@@ -122,20 +158,42 @@ static void png_copy_to_output( unsigned char *decoded, vbyte *out, int width, i
 	}
 }
 
-static void png_clear_rect( unsigned char *canvas, int canvas_width, struct spng_fctl *fctl ) {
+static void png_clear_rect( unsigned char *canvas, int canvas_width, int bytes_per_pixel, struct spng_fctl *fctl ) {
 	uint32_t y;
-	size_t row_size = (size_t)fctl->width * 4;
+	size_t row_size = (size_t)fctl->width * bytes_per_pixel;
 	for(y=0;y<fctl->height;y++)
-		memset(canvas + ((size_t)(fctl->y_offset + y) * canvas_width + fctl->x_offset) * 4,0,row_size);
+		memset(canvas + ((size_t)(fctl->y_offset + y) * canvas_width + fctl->x_offset) * bytes_per_pixel,0,row_size);
 }
 
-static void png_blend_rect( unsigned char *canvas, int canvas_width, unsigned char *frame, struct spng_fctl *fctl ) {
+static void png_blend_row16(uint16_t *dst, const uint16_t *src, uint32_t width) {
+	uint32_t x;
+	int channel;
+	for(x=0;x<width;x++,src+=4,dst+=4) {
+		uint64_t sa = src[3], da = dst[3];
+		uint64_t source_weight = sa * 65535;
+		uint64_t dest_weight = da * (65535 - sa);
+		uint64_t alpha = source_weight + dest_weight;
+		if( alpha == 0 ) {
+			memset(dst,0,8);
+			continue;
+		}
+		for(channel=0;channel<3;channel++)
+			dst[channel] = (uint16_t)((src[channel] * source_weight + dst[channel] * dest_weight + alpha / 2) / alpha);
+		dst[3] = (uint16_t)((alpha + 32767) / 65535);
+	}
+}
+
+static void png_blend_rect( unsigned char *canvas, int canvas_width, int bytes_per_pixel, unsigned char *frame, struct spng_fctl *fctl ) {
 	uint32_t x, y;
 	for(y=0;y<fctl->height;y++) {
-		unsigned char *src = frame + (size_t)y * fctl->width * 4;
-		unsigned char *dst = canvas + ((size_t)(fctl->y_offset + y) * canvas_width + fctl->x_offset) * 4;
+		unsigned char *src = frame + (size_t)y * fctl->width * bytes_per_pixel;
+		unsigned char *dst = canvas + ((size_t)(fctl->y_offset + y) * canvas_width + fctl->x_offset) * bytes_per_pixel;
 		if( fctl->blend_op == SPNG_BLEND_OP_SOURCE ) {
-			memcpy(dst,src,(size_t)fctl->width * 4);
+			memcpy(dst,src,(size_t)fctl->width * bytes_per_pixel);
+			continue;
+		}
+		if( bytes_per_pixel == 8 ) {
+			png_blend_row16((uint16_t*)dst,(const uint16_t*)src,fctl->width);
 			continue;
 		}
 		for(x=0;x<fctl->width;x++) {
@@ -156,17 +214,17 @@ static void png_blend_rect( unsigned char *canvas, int canvas_width, unsigned ch
 	}
 }
 
-static void png_dispose_rect( unsigned char *canvas, unsigned char *previous, int canvas_width, struct spng_fctl *fctl ) {
+static void png_dispose_rect( unsigned char *canvas, unsigned char *previous, int canvas_width, int bytes_per_pixel, struct spng_fctl *fctl ) {
 	uint32_t y;
-	size_t row_size = (size_t)fctl->width * 4;
+	size_t row_size = (size_t)fctl->width * bytes_per_pixel;
 	switch( fctl->dispose_op ) {
 	case SPNG_DISPOSE_OP_BACKGROUND:
-		png_clear_rect(canvas,canvas_width,fctl);
+		png_clear_rect(canvas,canvas_width,bytes_per_pixel,fctl);
 		break;
 	case SPNG_DISPOSE_OP_PREVIOUS:
 		for(y=0;y<fctl->height;y++)
-			memcpy(canvas + ((size_t)(fctl->y_offset + y) * canvas_width + fctl->x_offset) * 4,
-				previous + ((size_t)(fctl->y_offset + y) * canvas_width + fctl->x_offset) * 4,row_size);
+			memcpy(canvas + ((size_t)(fctl->y_offset + y) * canvas_width + fctl->x_offset) * bytes_per_pixel,
+				previous + ((size_t)(fctl->y_offset + y) * canvas_width + fctl->x_offset) * bytes_per_pixel,row_size);
 		break;
 	}
 }
@@ -218,7 +276,7 @@ HL_PRIM bool HL_NAME(png_decode)( vbyte *data, int dataLen, vbyte *out, int widt
 	spng_ctx *ctx;
 	struct spng_ihdr ihdr;
 	unsigned char *decoded = NULL;
-	size_t size, row_size;
+	size_t size, row_size, row_stride;
 	int err, spng_format, bytes_per_pixel;
 	bool success = false;
 
@@ -238,6 +296,8 @@ HL_PRIM bool HL_NAME(png_decode)( vbyte *data, int dataLen, vbyte *out, int widt
 		hl_error("Unsupported format");
 	}
 
+	if( !png_output_stride(width,height,stride,format,&flags,&row_stride) )
+		goto done;
 	if( spng_decoded_image_size(ctx,spng_format,&size) != 0 )
 		goto done;
 	row_size = size / height;
@@ -250,7 +310,7 @@ HL_PRIM bool HL_NAME(png_decode)( vbyte *data, int dataLen, vbyte *out, int widt
 	if( err != 0 )
 		goto done;
 
-	png_copy_to_output(decoded,out,width,height,stride,row_size,format,flags);
+	png_copy_to_output(decoded,out,width,height,row_stride,row_size,format,flags);
 	success = true;
 
 done:
@@ -367,12 +427,14 @@ HL_PRIM bool HL_NAME(png_apng_decode_frame)( vbyte *data, int dataLen, vbyte *ou
 	unsigned char *previous = NULL;
 	unsigned char *default_image = NULL;
 	unsigned char *frame = NULL;
-	size_t canvas_size, frame_size;
-	int i, first_visible_frame;
+	size_t canvas_size, row_stride;
+	int i, first_visible_frame, spng_format, bytes_per_pixel;
 	bool success = false;
 
-	if( format < 7 || format > 10 )
+	if( !png_format_info(format,&spng_format,&bytes_per_pixel) || (format < 7) )
 		hl_error("Unsupported APNG format");
+	if( !png_output_stride(width,height,stride,format,&flags,&row_stride) )
+		return false;
 
 	hl_blocking(true);
 	ctx = spng_ctx_new(0);
@@ -387,7 +449,8 @@ HL_PRIM bool HL_NAME(png_apng_decode_frame)( vbyte *data, int dataLen, vbyte *ou
 	if( spng_get_actl(ctx,&actl) != 0 || frameIndex < 0 || (uint32_t)frameIndex >= actl.num_frames )
 		goto done;
 
-	canvas_size = (size_t)width * height * 4;
+	if( spng_decoded_image_size(ctx,spng_format,&canvas_size) != 0 )
+		goto done;
 	canvas = (unsigned char*)calloc(canvas_size,1);
 	previous = (unsigned char*)malloc(canvas_size);
 	default_image = (unsigned char*)malloc(canvas_size);
@@ -395,14 +458,14 @@ HL_PRIM bool HL_NAME(png_apng_decode_frame)( vbyte *data, int dataLen, vbyte *ou
 		goto done;
 
 	first_visible_frame = spng_get_frame_fctl(ctx,&fctl) == 0;
-	if( spng_decode_image(ctx,default_image,canvas_size,SPNG_FMT_RGBA8,SPNG_DECODE_TRNS) != 0 )
+	if( spng_decode_image(ctx,default_image,canvas_size,spng_format,SPNG_DECODE_TRNS) != 0 )
 		goto done;
 
 	if( first_visible_frame ) {
 		memcpy(previous,canvas,canvas_size);
-		png_blend_rect(canvas,width,default_image,&fctl);
+		png_blend_rect(canvas,width,bytes_per_pixel,default_image,&fctl);
 		if( frameIndex == 0 ) {
-			png_copy_to_output(canvas,out,width,height,stride,(size_t)width * 4,format,flags);
+			png_copy_to_output(canvas,out,width,height,row_stride,(size_t)width * bytes_per_pixel,format,flags);
 			success = true;
 			goto done;
 		}
@@ -413,19 +476,18 @@ HL_PRIM bool HL_NAME(png_apng_decode_frame)( vbyte *data, int dataLen, vbyte *ou
 
 	for(i=first_visible_frame ? 1 : 0;i<=frameIndex;i++) {
 		if( i > 0 || first_visible_frame )
-			png_dispose_rect(canvas,previous,width,&last_fctl);
-		frame_size = canvas_size;
-		frame = (unsigned char*)malloc(frame_size);
+			png_dispose_rect(canvas,previous,width,bytes_per_pixel,&last_fctl);
+		frame = (unsigned char*)malloc(canvas_size);
 		if( frame == NULL )
 			goto done;
-		if( spng_decode_frame(ctx,frame,frame_size,SPNG_FMT_RGBA8,0,&fctl) != 0 )
+		if( spng_decode_frame(ctx,frame,canvas_size,spng_format,SPNG_DECODE_TRNS,&fctl) != 0 )
 			goto done;
 		memcpy(previous,canvas,canvas_size);
-		png_blend_rect(canvas,width,frame,&fctl);
+		png_blend_rect(canvas,width,bytes_per_pixel,frame,&fctl);
 		free(frame);
 		frame = NULL;
 		if( i == frameIndex ) {
-			png_copy_to_output(canvas,out,width,height,stride,(size_t)width * 4,format,flags);
+			png_copy_to_output(canvas,out,width,height,row_stride,(size_t)width * bytes_per_pixel,format,flags);
 			success = true;
 			goto done;
 		}
