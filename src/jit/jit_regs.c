@@ -848,6 +848,13 @@ static void regs_emit_instrs( regs_ctx *ctx ) {
 				*r = v->reg;
 			}
 		}
+
+#		ifdef WIN64_UNWIND_TABLES
+		// setjmp must target the establisher frame encoded by the unwind frame offset
+		if( e.op == LEA && e.a == MK_STACK_OFFS(0) && ctx->persists_uses[1] )
+			e.a = MK_STACK_OFFS(-persists_size);
+#		endif
+
 		switch( e.op ) {
 		case NOP:
 		case ALLOC_STACK:
