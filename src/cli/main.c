@@ -277,15 +277,21 @@ static void print_help() {
 		"\n"
 		"Usage:\n"
 		"  minta [options] <file.hl> [arguments...]\n"
+#if !defined(MINTA_WINDOWS_LEGACY)
 		"  minta update [--force | --check]        Verify, repair, or update this installation\n"
+#endif
 		"  minta [boot arguments]                 Run hlboot.dat from the current directory\n"
 		"\n"
+#if defined(MINTA_WINDOWS_LEGACY)
+		"Windows 7 legacy build: runtime and BAEL updates are manual.\n"
+#else
 		"BAEL package:\n"
 		"  minta bael install                  Install BAEL\n"
 		"  minta bael update                   Update BAEL\n"
 		"  minta bael reinstall                Reinstall BAEL\n"
 		"  minta bael status                   Show BAEL installation status\n"
 		"  minta bael remove                   Remove BAEL\n"
+#endif
 		"\n"
 		"Options:\n"
 		"  -h,  --help          Show this help and exit\n"
@@ -333,7 +339,14 @@ int main(int argc, pchar *argv[]) {
 #else
 		strcmp(argv[1],"update")==0
 #endif
-	) ) return hl_update_command(argc,(const pchar *const *)argv,HL_COMMIT_SHA);
+	) ) {
+#if defined(MINTA_WINDOWS_LEGACY)
+		fputs("The standard updater is unavailable in the Windows 7 legacy build. Update manually.\n", stderr);
+		return 1;
+#else
+		return hl_update_command(argc,(const pchar *const *)argv,HL_COMMIT_SHA);
+#endif
+	}
 
 	if( argc > 1 && (
 #ifdef HL_WIN
@@ -341,7 +354,14 @@ int main(int argc, pchar *argv[]) {
 #else
 		strcmp(argv[1],"bael")==0
 #endif
-	) ) return hl_bael_command(argc,(const pchar *const *)argv);
+	) ) {
+#if defined(MINTA_WINDOWS_LEGACY)
+		fputs("The standard BAEL package manager is unavailable in the Windows 7 legacy build. Install legacy modules manually.\n", stderr);
+		return 1;
+#else
+		return hl_bael_command(argc,(const pchar *const *)argv);
+#endif
+	}
 
 	static vclosure cl;
 	pchar *file = nullptr;

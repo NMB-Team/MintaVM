@@ -154,6 +154,72 @@ jobs:
             cmake_args: ''
     steps: *build-steps
 
+  build_windows_legacy:
+    name: build-windows-legacy (x86_64)
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Install CMake 4.4.4
+        run: |
+          python -m pip install cmake==4.4.4
+          python -c "import sysconfig; print(sysconfig.get_path('scripts'))" >> $env:GITHUB_PATH
+      - uses: krdlab/setup-haxe@master
+        with:
+          haxe-version: latest
+      - name: Configure Haxelib
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/haxelib" | Out-Null
+          haxelib setup "$env:RUNNER_TEMP/haxelib"
+          haxelib dev minta integrations/haxe
+          haxelib dev hashlink integrations/haxe
+      - name: Build, test and install legacy MintaVM
+        run: python tools/build.py --preset windows-legacy-x64-release --test all --no-open
+      - name: Verify native package and imports
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $install = 'build/bin/windows-legacy-x64-release'
+          foreach ($file in @('minta.exe', 'hl.exe', 'libminta.dll', 'libminta.lib', 'ui.hdll', 'minta-ui-watchdog.exe', 'fmt.hdll', 'nipa.hdll')) {
+            if (!(Test-Path "$install/$file")) { throw "Missing $file" }
+          }
+          & "$install/minta.exe" --version
+          $PSNativeCommandUseErrorActionPreference = $false
+          & "$install/minta.exe" update --check
+          if ($LASTEXITCODE -ne 1) { throw 'Legacy update guard failed' }
+          & "$install/minta.exe" bael install
+          if ($LASTEXITCODE -ne 1) { throw 'Legacy Bael install guard failed' }
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install pefile==2024.8.26
+          python tools/audit_windows_legacy.py "$install" | Tee-Object -FilePath "$env:RUNNER_TEMP/minta-win7-imports.txt"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows 7 import audit failed' }
+      - name: Package legacy runtime
+        run: |
+          $install = 'build/bin/windows-legacy-x64-release'
+          Copy-Item LICENSE "$install/LICENSE"
+          Copy-Item README.md "$install/README.md"
+          "MintaVM: $env:GITHUB_SHA" | Set-Content "$install/BUILD-INFO.txt" -Encoding utf8
+          'Windows 7 SP1 x64; MSVC v143 14.44; manual installation only.' | Add-Content "$install/BUILD-INFO.txt"
+          Compress-Archive -Path "$install/*" -DestinationPath "$env:RUNNER_TEMP/minta-latest-win7-x64.zip"
+      - name: Share legacy package
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: windows-legacy-cmake-64
+          path: ${{ runner.temp }}/minta-latest-win7-x64.zip
+          if-no-files-found: error
+      - name: Share import report
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: minta-win7-import-report
+          path: ${{ runner.temp }}/minta-win7-imports.txt
+          if-no-files-found: ignore
+
   haxe-test-linux:
     needs: build_linux
     strategy:
@@ -341,8 +407,11 @@ jobs:
   publish-latest-release:
   ###########################################################
     runs-on: ubuntu-latest
-    needs: [build_linux, build_windows, haxe-test-linux, haxe-test-windows]
-    if: github.ref == 'refs/heads/master'
+    needs: [build_linux, build_windows, haxe-test-linux, haxe-test-windows, build_windows_legacy]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/master' &&
+      needs.build_linux.result == 'success' && needs.build_windows.result == 'success' &&
+      needs.haxe-test-linux.result == 'success' && needs.haxe-test-windows.result == 'success' }}
     concurrency: publish-latest-release # https://docs.github.com/en/actions/reference/workflow-syntax-for-github-actions#jobsjob_idconcurrency
 
     permissions:
@@ -401,6 +470,10 @@ jobs:
           updater-assets/minta-latest-linux-arm64.tar.gz
           updater-assets/minta-latest-linux-arm64.manifest
         )
+        if [[ -f artifacts/windows-legacy-cmake-64/minta-latest-win7-x64.zip ]]; then
+          cp artifacts/windows-legacy-cmake-64/minta-latest-win7-x64.zip updater-assets/
+          assets+=(updater-assets/minta-latest-win7-x64.zip)
+        fi
 
         if ! gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
           gh release create latest \

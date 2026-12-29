@@ -45,6 +45,22 @@ On Windows, run `build.bat --modules core --no-open` instead. On Linux and macOS
 - Use `--test` to run CTest, or pass a filter such as `--test jit`. The Haxe tests require `haxe` on your path.
 - Run `cmake --list-presets` to see the available presets. The [build workflow](.github/workflows/build.yml) shows how the release packages are built. See the [Brewfile](Brewfile) for macOS dependencies.
 
+### Windows 7 SP1 x64 (legacy)
+
+Windows 7 SP1 is available as a separate, opt-in build profile. Successful legacy CI builds publish `minta-latest-win7-x64.zip` alongside the ordinary files in the [nightly release](https://github.com/NMB-Team/MintaVM/releases/tag/latest). The archive is for manual installation and is not used by the normal updater. The VM, JIT, garbage collector, stack overflow recovery, native wxWidgets UI and watchdog have been tested on a physical Windows 7 SP1 x64 machine. The standard Windows build and nightly release remain unchanged.
+
+Build on a supported Windows development host with Python 3, Haxe, a current CMake and Ninja, and the MSVC v143 14.44 x64 toolset installed through Visual Studio Installer. Visual Studio 2022 and Visual Studio 2026 can both be used as hosts with the matching toolset installed.
+
+From a normal Command Prompt, run:
+
+```bat
+python tools/build.py --preset windows-legacy-x64-release --test all --no-open
+```
+
+The launcher uses `vswhere` to find an installed instance with MSVC 14.44, initializes its x64 environment, and uses Ninja. A matching developer environment is reused when already active. Visual Studio's bundled CMake and Ninja are used when the tools are not on `PATH`. The launcher refreshes an incompatible legacy configure cache automatically.
+
+The install directory is `build/bin/windows-legacy-x64-release`. Copy it to a new directory on the fully updated Windows 7 SP1 machine. Keep any [matching legacy Bael build](https://github.com/NMB-Team/Bael#windows-7-sp1-x64-legacy) and native modules beside the runtime. Do not mix these binaries with the standard nightly installation. The regular runtime and Bael updater commands are not supported in this profile; update the legacy installation manually with matching builds.
+
 ## Use native code or add graphics
 
 Public C headers are in [`include/`](include). Native extensions still use `.hdll` and the `hl_*` API. MintaVM provides compatibility library names for existing build scripts: Windows forwards `libhl.dll` to `libminta.dll`, and Unix installs `libhl` aliases.
@@ -58,9 +74,11 @@ haxelib dev hashlink /path/to/MintaVM/integrations/haxe
 
 Point the `MINTA` environment variable at the runtime installation directory.
 
-If your app uses [Nipa](https://github.com/NMB-Team/Nipa) or needs Bael for graphics, run `minta bael install`. Use `minta bael status` to see what's installed and `minta bael update` to update it. Bael is maintained and updated separately from the VM. Use `minta bael reinstall` to replace its managed files or `minta bael remove` to uninstall it.
+For a standard installation, if your app uses [Nipa](https://github.com/NMB-Team/Nipa) or needs Bael for graphics, run `minta bael install`. Use `minta bael status` to see what's installed and `minta bael update` to update it. Bael is maintained and updated separately from the VM. Use `minta bael reinstall` to replace its managed files or `minta bael remove` to uninstall it.
 
 ## Update the runtime
+
+The commands below are for standard installations, not the Windows 7 legacy profile.
 
 Use `minta update --check` to see what would change, then `minta update` to apply it. The updater works on the installation that contains the running executable, not your current project directory. It can repair missing or changed files from the runtime package and leaves files it doesn't manage alone.
 

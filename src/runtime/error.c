@@ -111,9 +111,17 @@ HL_THREAD_STATIC_VAR unsigned __int64 overflow_rip;
 
 static void overflow_landing() {
 	_JUMP_BUFFER *jb = overflow_jump;
-	ULONG_PTR low, high;
+	ULONG_PTR low;
+#if defined(MINTA_WINDOWS_LEGACY)
+	MEMORY_BASIC_INFORMATION stack;
+	// query the reserved stack base rather than the currently committed limit
+	bool stack_valid = VirtualQuery(&low, &stack, sizeof(stack)) == sizeof(stack);
+	low = stack_valid ? (ULONG_PTR)stack.AllocationBase : 0;
+#else
+	ULONG_PTR high;
 	GetCurrentThreadStackLimits(&low, &high);
-	if( (ULONG_PTR)&low - low >= STACK_GUARD_MARGIN && _resetstkoflw() )
+#endif
+	if( low != 0 && (ULONG_PTR)&low >= low && (ULONG_PTR)&low - low >= STACK_GUARD_MARGIN && _resetstkoflw() )
 		hl_get_thread()->flags &= ~HL_EXC_STACK_OVERFLOW;
 	jb->Rip = overflow_rip;
 	jb->Rsp += 8;

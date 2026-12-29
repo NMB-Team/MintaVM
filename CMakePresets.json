@@ -37,6 +37,29 @@
 			}
 		},
 		{
+			"name": "windows-legacy-x64",
+			"hidden": true,
+			"inherits": "base",
+			"generator": "Ninja",
+			"cacheVariables": {
+				"MINTA_WINDOWS_LEGACY": true
+			}
+		},
+		{
+			"name": "windows-legacy-x64-release",
+			"inherits": "windows-legacy-x64",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Release"
+			}
+		},
+		{
+			"name": "windows-legacy-x64-debug",
+			"inherits": "windows-legacy-x64",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Debug"
+			}
+		},
+		{
 			"name": "windows-arm64",
 			"hidden": true,
 			"inherits": "base",

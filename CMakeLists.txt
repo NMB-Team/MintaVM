@@ -15,6 +15,15 @@ if(WIN32)
 endif()
 project(minta)
 
+option(MINTA_WINDOWS_LEGACY "Target Windows 7 SP1 x64 with the VS 2022 toolset." OFF)
+if(MINTA_WINDOWS_LEGACY)
+    if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$"
+        OR MSVC_VERSION LESS 1939 OR MSVC_VERSION GREATER_EQUAL 1950)
+        message(FATAL_ERROR "MINTA_WINDOWS_LEGACY requires MSVC v143 (VS 2022 17.9 or later), targeting Windows x64.")
+    endif()
+    add_compile_definitions(WINVER=0x0601 _WIN32_WINNT=0x0601 MINTA_WINDOWS_LEGACY)
+endif()
+
 execute_process(
     COMMAND git rev-parse HEAD
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
