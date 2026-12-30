@@ -2,6 +2,7 @@ add_library(uv.hdll
     uv.c
 )
 
+# keep the patched Windows libuv until the newer pipe synchronization supports Windows 7
 if(WIN32)
     target_sources(uv.hdll
         PRIVATE
@@ -44,14 +45,15 @@ if(WIN32)
     )
 elseif(DOWNLOAD_DEPENDENCIES)
     FetchContent_Declare(libuv-project
-        URL https://github.com/libuv/libuv/archive/refs/tags/v1.51.0.tar.gz
-        URL_HASH SHA256=27e55cf7083913bfb6826ca78cde9de7647cded648d35f24163f2d31bb9f51cd
+        URL https://github.com/libuv/libuv/archive/refs/tags/v1.53.0.tar.gz
+        URL_HASH SHA256=279f3f67a24bb9921fe999ca6cd5e332fade8d515873ef9ba054b70e70a31d9e
         EXCLUDE_FROM_ALL
     )
     set(_OLD_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
     set(BUILD_SHARED_LIBS OFF)
     set(LIBUV_BUILD_SHARED OFF CACHE INTERNAL "")
     set(LIBUV_BUILD_TESTS OFF CACHE INTERNAL "")
+    set(ENABLE_CLANG_TIDY OFF CACHE INTERNAL "")
     FetchContent_MakeAvailable(libuv-project)
     set(BUILD_SHARED_LIBS ${_OLD_BUILD_SHARED_LIBS})
     add_library(LibUV::LibUV ALIAS uv_a)

@@ -104,8 +104,8 @@ if(WIN32 OR DOWNLOAD_DEPENDENCIES)
         set(TurboJPEG_STATIC_NAME libturbojpeg.a)
     endif()
     ExternalProject_Add(turbojpeg-project
-        URL https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.4.1/libjpeg-turbo-3.1.4.1.tar.gz
-        URL_HASH SHA256=ecae8008e2cc9ade2f2c1bb9d5e6d4fb73e7c433866a056bd82980741571a022
+        URL https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.2/libjpeg-turbo-3.2.2.tar.gz
+        URL_HASH SHA256=6d47c2b56790451c118a7a5d6a905c7a0f0ca51ba7adeaf5321f576d95ed385a
         CMAKE_ARGS ${TurboJPEG_CMAKE_ARGS}
         BUILD_BYPRODUCTS <INSTALL_DIR>/lib/${TurboJPEG_STATIC_NAME}
     )
@@ -117,6 +117,10 @@ if(WIN32 OR DOWNLOAD_DEPENDENCIES)
     add_dependencies(turbojpeg turbojpeg-project)
     install(FILES "${SOURCE_DIR}/LICENSE.md" "${SOURCE_DIR}/README.ijg"
         DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/libjpeg-turbo)
+    install(FILES "${SOURCE_DIR}/src/spng/LICENSE" "${SOURCE_DIR}/src/spng/libpng-LICENSE.txt"
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/libjpeg-turbo/spng)
+    install(FILES "${SOURCE_DIR}/src/spng/zlib/LICENSE"
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/libjpeg-turbo/zlib)
 endif()
 
 if(DOWNLOAD_DEPENDENCIES AND NOT WIN32)
