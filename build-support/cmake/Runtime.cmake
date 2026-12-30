@@ -121,6 +121,11 @@ set_target_properties(libminta
     COMPILE_DEFINITIONS "_USRDLL;LIBMINTA_EXPORTS;PCRE2_CODE_UNIT_WIDTH=16"
 )
 
+if(MINTA_USE_MIMALLOC)
+    target_compile_definitions(libminta PRIVATE MINTA_USE_MIMALLOC)
+    target_link_libraries(libminta mimalloc-static)
+endif()
+
 if(WITH_SYSTEM_PCRE2)
     target_link_libraries(libminta pcre2-16)
 else()

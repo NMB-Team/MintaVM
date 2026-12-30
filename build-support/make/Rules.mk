@@ -6,6 +6,7 @@ INSTALL_DIR ?= $(PREFIX)
 INSTALL_BIN_DIR ?= $(PREFIX)/bin
 INSTALL_LIB_DIR ?= $(PREFIX)/lib
 INSTALL_INCLUDE_DIR ?= $(PREFIX)/include
+INSTALL_LICENSE_DIR ?= $(PREFIX)/share/licenses/mimalloc
 LIBS = $(addsuffix .hdll,fmt ssl ui uv mysql sqlite nipa)
 ARCH ?= $(shell uname -m)
 HL_COMMIT_SHA ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
@@ -252,6 +253,47 @@ override CFLAGS := $(filter-out -std=%,$(CFLAGS)) $(C23_FLAG)
 
 LDFLAGS += $(CFLAGS)
 
+# Keep Make offline unless the caller supplies the pinned mimalloc source.
+MINTA_ALLOCATOR ?= auto
+MINTA_MIMALLOC_SOURCE ?=
+ifneq ($(words $(MINTA_ALLOCATOR)),1)
+$(error MINTA_ALLOCATOR must be auto, mimalloc or system)
+endif
+ifeq ($(filter $(MINTA_ALLOCATOR),auto mimalloc system),)
+$(error MINTA_ALLOCATOR must be auto, mimalloc or system)
+endif
+MINTA_MIMALLOC_ENABLED :=
+ifeq ($(UNAME),Linux)
+ifneq (,$(filter x86_64 aarch64 arm64,$(ARCH)))
+ifeq ($(MARCH),64)
+ifeq ($(MINTA_ALLOCATOR),mimalloc)
+MINTA_MIMALLOC_ENABLED := 1
+else ifeq ($(MINTA_ALLOCATOR),auto)
+ifneq ($(wildcard $(MINTA_MIMALLOC_SOURCE)/src/static.c),)
+MINTA_MIMALLOC_ENABLED := 1
+endif
+endif
+endif
+endif
+endif
+ifeq ($(MINTA_ALLOCATOR),mimalloc)
+ifeq ($(MINTA_MIMALLOC_ENABLED),)
+$(error mimalloc Make builds require Linux x64/arm64; use MINTA_ALLOCATOR=system)
+endif
+endif
+ifneq ($(MINTA_MIMALLOC_ENABLED),)
+ifeq ($(wildcard $(MINTA_MIMALLOC_SOURCE)/src/static.c),)
+$(error set MINTA_MIMALLOC_SOURCE to extracted mimalloc 3.7.3 sources)
+endif
+src/gc/gc.o: CPPFLAGS += -DMINTA_USE_MIMALLOC -I$(MINTA_MIMALLOC_SOURCE)/include
+# Compile the documented standalone source without CRT overrides.
+build-mimalloc/mimalloc.o: $(MINTA_MIMALLOC_SOURCE)/src/static.c
+	mkdir -p build-mimalloc
+	$(CC) $(filter-out -std=%,$(CFLAGS)) -std=gnu11 -I$(MINTA_MIMALLOC_SOURCE)/include -c $< -o $@
+LIB += build-mimalloc/mimalloc.o
+LIBMINTA_LDLIBS += -ldl
+endif
+
 LIBMINTA = libminta.$(LIBEXT)
 HL = minta$(EXE_SUFFIX)
 MINTA_COMPAT_COMMAND = hl$(EXE_SUFFIX)
@@ -320,6 +362,10 @@ install:
 	cp -P $(LIBMINTA) $(MINTA_COMPAT) $(wildcard libhl.dll.a) $(INSTALL_LIB_DIR)
 	mkdir -p $(INSTALL_INCLUDE_DIR)
 	cp include/hl.h include/hl_ffi.h include/hlc.h include/hlc_main.c $(INSTALL_INCLUDE_DIR)
+ifneq ($(MINTA_MIMALLOC_ENABLED),)
+	mkdir -p $(INSTALL_LICENSE_DIR)
+	cp "$(MINTA_MIMALLOC_SOURCE)/LICENSE" $(INSTALL_LICENSE_DIR)/LICENSE
+endif
 
 uninstall:
 	rm -f $(INSTALL_BIN_DIR)/$(HL) $(INSTALL_BIN_DIR)/$(MINTA_COMPAT_COMMAND) $(INSTALL_LIB_DIR)/$(LIBMINTA) $(addprefix $(INSTALL_LIB_DIR)/,$(MINTA_COMPAT)) $(addprefix $(INSTALL_LIB_DIR)/,$(LIBS))
@@ -400,6 +446,10 @@ release_prepare:
 	mkdir $(PACKAGE_NAME)
 	mkdir $(PACKAGE_NAME)/include
 	cp include/hl.h include/hl_ffi.h include/hlc.h include/hlc_main.c $(PACKAGE_NAME)/include
+ifneq ($(MINTA_MIMALLOC_ENABLED),)
+	mkdir -p $(PACKAGE_NAME)/share/licenses/mimalloc
+	cp "$(MINTA_MIMALLOC_SOURCE)/LICENSE" $(PACKAGE_NAME)/share/licenses/mimalloc/LICENSE
+endif
 
 release_win:
 	cp -P $(HL) $(MINTA_COMPAT_COMMAND) $(LIBMINTA) $(MINTA_COMPAT) $(wildcard libminta.dll.a libhl.dll.a $(LIBS)) $(PACKAGE_NAME)
@@ -425,9 +475,10 @@ codesign_osx:
 .SUFFIXES: .cpp .c .o
 
 ALL_OBJS = ${STD} ${BOOT} ${RUNTIME} ${PCRE} ${HL_OBJ} ${FMT} ${SDL} ${SSL} ${UI} ${UV} ${MYSQL} ${SQLITE} ${NIPA} ${HL_DEBUG}
-DEPS = $(ALL_OBJS:.o=.d)
+DEPS = $(ALL_OBJS:.o=.d) build-mimalloc/mimalloc.d
 
 clean_o:
+	rm -f build-mimalloc/mimalloc.o build-mimalloc/mimalloc.d
 	rm -f ${STD} ${BOOT} ${RUNTIME} ${PCRE} ${HL_OBJ} ${FMT} ${SSL} ${UI} ${UV} ${MYSQL} ${SQLITE} ${NIPA} ${HL_DEBUG} ${ALL_OBJS} ${DEPS}
 
 clean: clean_o

@@ -21,6 +21,7 @@
  */
 #include "hl.h"
 #include "trace.h"
+#include "native_allocator.h"
 #if defined(HL_LINUX)
 #	include <time.h>
 #endif
@@ -456,9 +457,9 @@ HL_PRIM void hl_add_root( void *r ) {
 	gc_global_lock(true);
 	if( gc_roots_count == gc_roots_max ) {
 		int nroots = gc_roots_max ? (gc_roots_max << 1) : 16;
-		void ***roots = (void***)malloc(sizeof(void*)*nroots);
+		void ***roots = (void***)minta_native_malloc(sizeof(void*)*nroots);
 		memcpy(roots,gc_roots,sizeof(void*)*gc_roots_count);
-		free(gc_roots);
+		minta_native_free(gc_roots);
 		gc_roots = roots;
 		gc_roots_max = nroots;
 	}
@@ -517,7 +518,7 @@ int get_tls_slot() {
 		struct tls_free_list *l = free_list;
 		int key = l->key;
 		free_list = l->next;
-		free(l);
+		minta_native_free(l);
 		unlock_free_list();
 		return key;
 	}
@@ -533,7 +534,7 @@ void free_tls_slot(int key) {
 			gc_threads.threads[i]->tls_arr[key] = nullptr;
 		}
 	}
-	struct tls_free_list *l = malloc(sizeof(struct tls_free_list));
+	struct tls_free_list *l = minta_native_malloc(sizeof(struct tls_free_list));
 	l->key = key;
 	lock_free_list();
 	l->next = free_list;
@@ -680,7 +681,7 @@ static gc_pheader *gc_alloc_page( int size, int kind, int block_count ) {
 	if( !p ) {
 		// alloc pages by chunks so we get good memory locality
 		int i, count = 100;
-		gc_pheader *head = (gc_pheader*)malloc(sizeof(gc_pheader)*count);
+		gc_pheader *head = (gc_pheader*)minta_native_malloc(sizeof(gc_pheader)*count);
 		p = head;
 		for(i=1;i<count-1;i++) {
 			p->next_page = head + i;
@@ -717,7 +718,7 @@ static gc_pheader *gc_alloc_page( int size, int kind, int block_count ) {
 		hl_fatal("Page memory is not correctly aligned");
 	p->page_size = size;
 	p->page_kind = kind;
-	p->bmp = (unsigned char*)calloc(2,GC_BMP_SIZE(block_count));
+	p->bmp = (unsigned char*)minta_native_calloc(2,GC_BMP_SIZE(block_count));
 	if( !p->bmp ) out_of_memory("markbits");
 	p->mark_bmp = p->bmp + GC_BMP_SIZE(block_count);
 
@@ -734,7 +735,7 @@ static gc_pheader *gc_alloc_page( int size, int kind, int block_count ) {
 	for(i=0;i<size>>GC_MASK_BITS;i++) {
 		void *ptr = p->base + (i<<GC_MASK_BITS);
 		if( GC_GET_LEVEL1(ptr) == gc_level1_null ) {
-			gc_pheader **level = (gc_pheader**)malloc(sizeof(void*) * (1<<GC_LEVEL1_BITS));
+			gc_pheader **level = (gc_pheader**)minta_native_malloc(sizeof(void*) * (1<<GC_LEVEL1_BITS));
 			MZERO(level,sizeof(void*) * (1<<GC_LEVEL1_BITS));
 			GC_RELEASE_BARRIER();
 			GC_GET_LEVEL1(ptr) = level;
@@ -755,7 +756,7 @@ static void gc_free_page( gc_pheader *ph, int block_count ) {
 	gc_stats.pages_blocks -= block_count;
 	gc_stats.pages_total_memory -= ph->page_size;
 	gc_stats.mark_bytes -= GC_BMP_SIZE(block_count) * 2;
-	free(ph->bmp < ph->mark_bmp ? ph->bmp : ph->mark_bmp);
+	minta_native_free(ph->bmp < ph->mark_bmp ? ph->bmp : ph->mark_bmp);
 	gc_free_page_memory(ph->base,ph->page_size);
 	ph->next_page = gc_free_pheaders;
 	gc_free_pheaders = ph;
@@ -1387,11 +1388,11 @@ static gc_verify_page *gc_verify_pages;
 static int gc_verify_count;
 
 static void gc_verify_add_page( gc_pheader *p, int size ) {
-	gc_verify_pages = (gc_verify_page*)realloc(gc_verify_pages, sizeof(gc_verify_page) * (gc_verify_count + 1));
+	gc_verify_pages = (gc_verify_page*)minta_native_realloc(gc_verify_pages, sizeof(gc_verify_page) * (gc_verify_count + 1));
 	gc_verify_pages[gc_verify_count].page = p;
 	gc_verify_pages[gc_verify_count].marks = p->mark_bmp;
 	gc_verify_count++;
-	p->mark_bmp = (unsigned char*)malloc(GC_BMP_SIZE(p->alloc.max_blocks));
+	p->mark_bmp = (unsigned char*)minta_native_malloc(GC_BMP_SIZE(p->alloc.max_blocks));
 	memcpy(p->mark_bmp, gc_verify_pages[gc_verify_count-1].marks, GC_BMP_SIZE(p->alloc.max_blocks));
 }
 
@@ -1400,7 +1401,7 @@ static void gc_verify_start() {
 	int i;
 	gc_mstack *st = &global_mark_stack;
 	int count = GC_STACK_COUNT(st);
-	void **roots = (void**)malloc(count * sizeof(void*));
+	void **roots = (void**)minta_native_malloc(count * sizeof(void*));
 	if( count )
 		memcpy(roots, st->cur - count, count * sizeof(void*));
 	gc_verify_count = 0;
@@ -1410,7 +1411,7 @@ static void gc_verify_start() {
 		memcpy(st->cur, roots, count * sizeof(void*));
 		st->cur += count;
 	}
-	free(roots);
+	minta_native_free(roots);
 	for(i=0;i<gc_verify_count;i++) {
 		gc_verify_page *v = &gc_verify_pages[i];
 		unsigned char *marks = v->page->mark_bmp;
@@ -1439,7 +1440,7 @@ static void gc_verify_end( bool check ) {
 			}
 			p->mark_bmp[bid>>3] |= mask;
 		}
-		free(marks);
+		minta_native_free(marks);
 	}
 	gc_verify_count = 0;
 	if( lost ) {
@@ -1900,7 +1901,7 @@ void *hl_malloc( hl_alloc *a, int size ) {
 	size += hl_pad_size(size,&hlt_dyn);
 	if( b == nullptr || b->size <= size ) {
 		int alloc = size < 4096-(int)sizeof(hl_alloc_block) ? 4096-(int)sizeof(hl_alloc_block) : size;
-		b = (hl_alloc_block *)malloc(sizeof(hl_alloc_block) + alloc);
+		b = (hl_alloc_block *)minta_native_malloc(sizeof(hl_alloc_block) + alloc);
 		if( b == nullptr ) out_of_memory("malloc");
 		b->p = ((unsigned char*)b) + sizeof(hl_alloc_block);
 		b->size = alloc;
@@ -1927,7 +1928,7 @@ void hl_free( hl_alloc *a ) {
 		hl_alloc_block *n = b->next;
 		size = (int)(b->p + b->size - ((unsigned char*)b));
 		prev = (int_val)b;
-		free(b);
+		minta_native_free(b);
 		b = n;
 	}
 	// check if our allocator was not part of the last free block

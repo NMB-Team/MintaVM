@@ -61,6 +61,24 @@ The launcher uses `vswhere` to find an installed instance with MSVC 14.44, initi
 
 The install directory is `build/bin/windows-legacy-x64-release`. Copy it to a new directory on the fully updated Windows 7 SP1 machine. Keep any [matching legacy Bael build](https://github.com/NMB-Team/Bael#windows-7-sp1-x64-legacy) and native modules beside the runtime. Do not mix these binaries with the standard nightly installation. The regular runtime and Bael updater commands are not supported in this profile; update the legacy installation manually with matching builds.
 
+### Native allocator
+
+The CMake build selects the allocator for internal GC bookkeeping and
+the backing blocks of `hl_malloc` at build time. Managed GC pages and
+JIT executable memory continue to use their existing allocation paths.
+
+- `-DMINTA_ALLOCATOR=auto` (default): mimalloc 3.7.3 on modern shared Linux/MSVC x64 or arm64, system allocator elsewhere, including Windows 7.
+- `-DMINTA_ALLOCATOR=mimalloc`: explicitly select the bundled mimalloc source; Windows 7 is experimental in this mode.
+- `-DMINTA_ALLOCATOR=system`: use the standard C allocator without downloading mimalloc.
+
+For example, `python3 tools/build.py --modules core --no-open -- -DMINTA_ALLOCATOR=system`.
+mimalloc is linked privately without replacing the process CRT allocator.
+
+Make builds remain offline by default. To enable mimalloc on Linux
+x64/arm64, provide the extracted, pinned mimalloc 3.7.3 source directory:
+`make MINTA_ALLOCATOR=mimalloc MINTA_MIMALLOC_SOURCE=/path/to/mimalloc-3.7.3`.
+Run `make clean` before changing the allocator.
+
 ## Use native code or add graphics
 
 Public C headers are in [`include/`](include). Native extensions still use `.hdll` and the `hl_*` API. MintaVM provides compatibility library names for existing build scripts: Windows forwards `libhl.dll` to `libminta.dll`, and Unix installs `libhl` aliases.

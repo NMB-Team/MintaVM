@@ -161,6 +161,8 @@ foreach( OUTPUTCONFIG ${CMAKE_CONFIGURATION_TYPES} )
     set( CMAKE_ARCHIVE_OUTPUT_DIRECTORY_${OUTPUTCONFIG} ${OUTPUT_DIR} )
 endforeach()
 
+include(build-support/cmake/NativeAllocator.cmake)
+
 include(build-support/cmake/Runtime.cmake)
 
 include(build-support/cmake/libhl_compat.cmake)
