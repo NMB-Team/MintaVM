@@ -67,7 +67,7 @@ if(MSVC)
         $<$<CONFIG:Release>:/Ot>
         $<$<CONFIG:Release>:/Oy>
         $<$<CONFIG:Release>:/GT>
-        $<$<CONFIG:Release>:/GS->
+        $<$<CONFIG:Release>:/GS>
         $<$<CONFIG:Release>:/Zc:inline>
     )
     add_link_options(

@@ -1,7 +1,10 @@
 set(pcre_srcs
     third_party/pcre/pcre2_auto_possess.c
     third_party/pcre/pcre2_chartables.c
+    third_party/pcre/pcre2_chkdint.c
     third_party/pcre/pcre2_compile.c
+    third_party/pcre/pcre2_compile_cgroup.c
+    third_party/pcre/pcre2_compile_class.c
     third_party/pcre/pcre2_config.c
     third_party/pcre/pcre2_context.c
     third_party/pcre/pcre2_convert.c
@@ -11,8 +14,9 @@ set(pcre_srcs
     third_party/pcre/pcre2_find_bracket.c
     third_party/pcre/pcre2_jit_compile.c
     third_party/pcre/pcre2_maketables.c
-    third_party/pcre/pcre2_match_data.c
     third_party/pcre/pcre2_match.c
+    third_party/pcre/pcre2_match_data.c
+    third_party/pcre/pcre2_match_next.c
     third_party/pcre/pcre2_newline.c
     third_party/pcre/pcre2_ord2utf.c
     third_party/pcre/pcre2_pattern_info.c

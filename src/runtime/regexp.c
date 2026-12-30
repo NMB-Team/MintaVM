@@ -74,7 +74,7 @@ HL_PRIM ereg *hl_regexp_new_options( vbyte *str, vbyte *opts ) {
 		hl_buffer *b = hl_alloc_buffer();
 		vdynamic *d = hl_alloc_dynamic(&hlt_bytes);
 		PCRE2_UCHAR16 error_buffer[256];
-		pcre2_get_error_message_16(error_code,error_buffer,sizeof(error_buffer));
+		pcre2_get_error_message_16(error_code,error_buffer,sizeof(error_buffer) / sizeof(*error_buffer));
 		hl_buffer_str(b,USTR("Regexp compilation error : "));
 		hl_buffer_str(b,error_buffer);
 		hl_buffer_str(b,USTR(" in "));

@@ -26,15 +26,17 @@ ifdef WITH_SYSTEM_PCRE2
 LIBMINTA_LDLIBS += -lpcre2-16
 else
 PCRE_CPPFLAGS += -I third_party/pcre -D HAVE_CONFIG_H -D PCRE2_STATIC
-PCRE = third_party/pcre/pcre2_auto_possess.o third_party/pcre/pcre2_chartables.o third_party/pcre/pcre2_compile.o \
+PCRE = third_party/pcre/pcre2_auto_possess.o third_party/pcre/pcre2_chartables.o third_party/pcre/pcre2_chkdint.o \
+	third_party/pcre/pcre2_compile.o third_party/pcre/pcre2_compile_cgroup.o third_party/pcre/pcre2_compile_class.o \
 	third_party/pcre/pcre2_config.o third_party/pcre/pcre2_context.o third_party/pcre/pcre2_convert.o \
 	third_party/pcre/pcre2_dfa_match.o third_party/pcre/pcre2_error.o third_party/pcre/pcre2_extuni.o \
 	third_party/pcre/pcre2_find_bracket.o third_party/pcre/pcre2_jit_compile.o third_party/pcre/pcre2_maketables.o \
-	third_party/pcre/pcre2_match_data.o third_party/pcre/pcre2_match.o third_party/pcre/pcre2_newline.o \
-	third_party/pcre/pcre2_ord2utf.o third_party/pcre/pcre2_pattern_info.o third_party/pcre/pcre2_script_run.o \
-	third_party/pcre/pcre2_serialize.o third_party/pcre/pcre2_string_utils.o third_party/pcre/pcre2_study.o \
-	third_party/pcre/pcre2_substitute.o third_party/pcre/pcre2_substring.o third_party/pcre/pcre2_tables.o \
-	third_party/pcre/pcre2_ucd.o third_party/pcre/pcre2_valid_utf.o third_party/pcre/pcre2_xclass.o
+	third_party/pcre/pcre2_match.o third_party/pcre/pcre2_match_data.o third_party/pcre/pcre2_match_next.o \
+	third_party/pcre/pcre2_newline.o third_party/pcre/pcre2_ord2utf.o third_party/pcre/pcre2_pattern_info.o \
+	third_party/pcre/pcre2_script_run.o third_party/pcre/pcre2_serialize.o third_party/pcre/pcre2_string_utils.o \
+	third_party/pcre/pcre2_study.o third_party/pcre/pcre2_substitute.o third_party/pcre/pcre2_substring.o \
+	third_party/pcre/pcre2_tables.o third_party/pcre/pcre2_ucd.o third_party/pcre/pcre2_valid_utf.o \
+	third_party/pcre/pcre2_xclass.o
 endif
 
 RUNTIME = src/gc/gc.o src/profile/trace.o
@@ -117,7 +119,7 @@ SSL += third_party/mbedtls/library/aes.o third_party/mbedtls/library/aesce.o thi
 	third_party/mbedtls/library/psa_crypto_hash.o third_party/mbedtls/library/psa_crypto_mac.o \
 	third_party/mbedtls/library/psa_crypto_pake.o third_party/mbedtls/library/psa_crypto_rsa.o \
 	third_party/mbedtls/library/psa_crypto_se.o third_party/mbedtls/library/psa_crypto_slot_management.o \
-	third_party/mbedtls/library/psa_crypto_storage.o third_party/mbedtls/library/psa_its_file.o \
+	third_party/mbedtls/library/psa_crypto_random.o third_party/mbedtls/library/psa_crypto_storage.o third_party/mbedtls/library/psa_its_file.o \
 	third_party/mbedtls/library/psa_util.o third_party/mbedtls/library/ripemd160.o third_party/mbedtls/library/rsa.o \
 	third_party/mbedtls/library/rsa_alt_helpers.o third_party/mbedtls/library/sha1.o third_party/mbedtls/library/sha256.o \
 	third_party/mbedtls/library/sha3.o third_party/mbedtls/library/sha512.o third_party/mbedtls/library/ssl_cache.o \

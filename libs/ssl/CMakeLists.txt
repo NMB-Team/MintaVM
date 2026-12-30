@@ -79,6 +79,7 @@ if (WIN32)
         ${INCLUDES_BASE_DIR}/mbedtls/library/psa_crypto_rsa.c
         ${INCLUDES_BASE_DIR}/mbedtls/library/psa_crypto_se.c
         ${INCLUDES_BASE_DIR}/mbedtls/library/psa_crypto_slot_management.c
+        ${INCLUDES_BASE_DIR}/mbedtls/library/psa_crypto_random.c
         ${INCLUDES_BASE_DIR}/mbedtls/library/psa_crypto_storage.c
         ${INCLUDES_BASE_DIR}/mbedtls/library/psa_its_file.c
         ${INCLUDES_BASE_DIR}/mbedtls/library/psa_util.c
@@ -123,8 +124,8 @@ if (WIN32)
     )
 elseif(DOWNLOAD_DEPENDENCIES)
 	FetchContent_Declare(mbedtls-project
-        URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.0.0/mbedtls-4.0.0.tar.bz2
-        URL_HASH SHA256=2f3a47f7b3a541ddef450e4867eeecb7ce2ef7776093f3a11d6d43ead6bf2827
+        URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.1.2/mbedtls-4.1.2.tar.bz2
+        URL_HASH SHA256=392215e5e4846df04e2f4c4516079303bd73edde837d8f3e68fb4d4d7ddf0126
         EXCLUDE_FROM_ALL
     )
     set(_OLD_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})

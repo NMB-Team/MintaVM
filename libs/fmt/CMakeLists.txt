@@ -56,93 +56,70 @@ if (WIN32)
     )
 endif()
 
-if(WIN32)
-    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-        set(TurboJPEG_INCLUDE_DIRS ${INCLUDES_BASE_DIR}/turbojpeg ${INCLUDES_BASE_DIR}/turbojpeg/x64)
-        find_library(TurboJPEG_LIBRARIES simd PATHS ${INCLUDES_BASE_DIR}/turbojpeg/x64)
-    else()
-        set(TurboJPEG_INCLUDE_DIRS ${INCLUDES_BASE_DIR}/turbojpeg ${INCLUDES_BASE_DIR}/turbojpeg/x86)
-        find_library(TurboJPEG_LIBRARIES simd PATHS ${INCLUDES_BASE_DIR}/turbojpeg/x86)
+if(WIN32 OR DOWNLOAD_DEPENDENCIES)
+    include(ExternalProject)
+    set(TurboJPEG_CMAKE_ARGS ${CMAKE_COMMON_DEP_ARGS})
+    if(NOT DOWNLOAD_DEPENDENCIES)
+        list(APPEND TurboJPEG_CMAKE_ARGS
+            -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+            -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+        )
     endif()
-
-    target_sources(fmt.hdll PRIVATE
-        ${INCLUDES_BASE_DIR}/turbojpeg/jaricom.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jcapimin.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jcapistd.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jcarith.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jccoefct.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jccolor.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jcdctmgr.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jchuff.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jcinit.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jcmainct.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jcmarker.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jcmaster.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jcomapi.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jcparam.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jcphuff.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jcprepct.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jcsample.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jctrans.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdapimin.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdapistd.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdarith.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdatadst-tj.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdatadst.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdatasrc-tj.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdatasrc.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdcoefct.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdcolor.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jddctmgr.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdhuff.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdinput.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdmainct.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdmarker.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdmaster.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdmerge.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdphuff.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdpostct.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdsample.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jdtrans.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jerror.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jfdctflt.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jfdctfst.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jfdctint.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jidctflt.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jidctfst.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jidctint.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jidctred.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jmemmgr.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jmemnobs.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jquant1.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jquant2.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jsimd.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/jutils.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/transupp.c
-        ${INCLUDES_BASE_DIR}/turbojpeg/turbojpeg.c
+    list(APPEND TurboJPEG_CMAKE_ARGS
+        -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+        -DCMAKE_INSTALL_LIBDIR=lib
+        -DCMAKE_INSTALL_INCLUDEDIR=include
+        -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+        -DENABLE_SHARED=OFF
+        -DENABLE_STATIC=ON
+        -DWITH_TURBOJPEG=ON
+        -DWITH_TOOLS=OFF
+        -DWITH_TESTS=OFF
     )
-elseif(DOWNLOAD_DEPENDENCIES)
-	ExternalProject_Add(turbojpeg-project
-        URL https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.1/libjpeg-turbo-3.1.1.tar.gz
-        URL_HASH SHA256=aadc97ea91f6ef078b0ae3a62bba69e008d9a7db19b34e4ac973b19b71b4217c
-        CMAKE_ARGS
-            ${CMAKE_COMMON_DEP_ARGS}
-            -DBUILD_SHARED_LIBS=OFF
-            -DCMAKE_INSTALL_LIBDIR=lib
-        # INSTALL_BYPRODUCTS in CMake 3.26+
-        BUILD_BYPRODUCTS <INSTALL_DIR>/lib/libturbojpeg.a
+    if(WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|x86|i[3-6]86)$")
+        find_program(MINTA_NASM nasm)
+        if(NOT MINTA_NASM AND CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$")
+            include(FetchContent)
+            FetchContent_Declare(minta_nasm
+                URL https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip
+                URL_HASH SHA256=161d0bfaff53c2f9e9f3e69fd0672323ebabafd1268976a5cec11be92a19aee7
+                SOURCE_SUBDIR _minta_populate_only
+            )
+            FetchContent_MakeAvailable(minta_nasm)
+            find_program(MINTA_NASM nasm HINTS "${minta_nasm_SOURCE_DIR}" "${minta_nasm_SOURCE_DIR}/nasm-3.02" NO_DEFAULT_PATH)
+        endif()
+        if(NOT MINTA_NASM)
+            message(FATAL_ERROR "NASM is required to build the x86 TurboJPEG SIMD extensions.")
+        endif()
+        list(APPEND TurboJPEG_CMAKE_ARGS -DREQUIRE_SIMD=ON -DCMAKE_ASM_NASM_COMPILER=${MINTA_NASM})
+    endif()
+    if(MINTA_WINDOWS_LEGACY)
+        list(APPEND TurboJPEG_CMAKE_ARGS "-DCMAKE_C_FLAGS=-DWINVER=0x0601 -D_WIN32_WINNT=0x0601")
+    endif()
+    if(MSVC)
+        list(APPEND TurboJPEG_CMAKE_ARGS -DWITH_CRT_DLL=OFF)
+        set(TurboJPEG_STATIC_NAME turbojpeg-static.lib)
+    else()
+        set(TurboJPEG_STATIC_NAME libturbojpeg.a)
+    endif()
+    ExternalProject_Add(turbojpeg-project
+        URL https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.4.1/libjpeg-turbo-3.1.4.1.tar.gz
+        URL_HASH SHA256=ecae8008e2cc9ade2f2c1bb9d5e6d4fb73e7c433866a056bd82980741571a022
+        CMAKE_ARGS ${TurboJPEG_CMAKE_ARGS}
+        BUILD_BYPRODUCTS <INSTALL_DIR>/lib/${TurboJPEG_STATIC_NAME}
     )
-
-    ExternalProject_Get_Property(turbojpeg-project INSTALL_DIR)
-
+    ExternalProject_Get_Property(turbojpeg-project INSTALL_DIR SOURCE_DIR)
     add_library(turbojpeg STATIC IMPORTED)
-    set_target_properties(turbojpeg PROPERTIES IMPORTED_LOCATION ${INSTALL_DIR}/lib/libturbojpeg.a)
-
-    set(TurboJPEG_INCLUDE_DIRS ${INSTALL_DIR}/${CMAKE_INSTALL_INCLUDEDIR})
+    set_target_properties(turbojpeg PROPERTIES IMPORTED_LOCATION "${INSTALL_DIR}/lib/${TurboJPEG_STATIC_NAME}")
+    set(TurboJPEG_INCLUDE_DIRS "${INSTALL_DIR}/include")
     set(TurboJPEG_LIBRARIES turbojpeg)
-
     add_dependencies(turbojpeg turbojpeg-project)
+    install(FILES "${SOURCE_DIR}/LICENSE.md" "${SOURCE_DIR}/README.ijg"
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/libjpeg-turbo)
+endif()
 
+if(DOWNLOAD_DEPENDENCIES AND NOT WIN32)
     ExternalProject_Add(libogg
         URL https://github.com/xiph/ogg/releases/download/v1.3.6/libogg-1.3.6.tar.gz
         URL_HASH SHA256=83e6704730683d004d20e21b8f7f55dcb3383cdf84c0daedf30bde175f774638
@@ -190,7 +167,7 @@ elseif(DOWNLOAD_DEPENDENCIES)
     add_dependencies(vorbisfile libvorbis)
     add_dependencies(vorbis libvorbis)
     add_dependencies(ogg libogg)
-else()
+elseif(NOT WIN32)
     find_package(TurboJPEG QUIET)
     if(NOT TurboJPEG_FOUND)
         pkg_check_modules(TurboJPEG REQUIRED libjpeg)
